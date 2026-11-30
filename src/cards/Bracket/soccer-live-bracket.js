@@ -7,6 +7,12 @@ import { displayCompetitionName } from '../shared-competition.js';
 import { renderSyncStatusOrEmpty } from '../card-error.js';
 import { scoreText } from '../shared-score.js';
 import { matchTimestamp } from '../shared-match-order.js';
+import {
+  resolveRoundInfo,
+  formatBracketRoundLabel,
+  sortBracketRounds,
+  classifyTieState,
+} from './bracket-model.js';
 
 class SoccerLiveBracketCard extends LitElement {
   static get properties() {
@@ -27,8 +33,18 @@ class SoccerLiveBracketCard extends LitElement {
     };
   }
 
+  disconnectedCallback() {
+    super.disconnectedCallback?.();
+    clearTimeout(this._scrollLockTimer);
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = null;
+    this._observedContainer = null;
+  }
+
   setConfig(config) {
     if (!config.entity) throw new Error("Entity required");
+    const sameEntity = this._config?.entity === config.entity;
+    const sameStyle = (this._config?.style === 'tree') === (config.style === 'tree');
     this._config = config;
     applySkin(this, config);
     this._hideHeader = config.hide_header === true;
@@ -37,11 +53,14 @@ class SoccerLiveBracketCard extends LitElement {
     this._treeShowPlayoffs = config.tree_show_playoffs === true;
     this._myTeam = config.my_team || '';
     this._matchesEntity = config.matches_entity || '';
-    this._activeTab = 'bracket';
-    this._activeRoundIdx = 0;
-    this._collapsedRounds = new Set();
-    this._expandedRounds = new Set();
-    this._schedFilter = 'auto';
+    if (!sameEntity || !sameStyle) {
+      this._activeTab = 'bracket';
+      this._userSelectedTab = false;
+      this._activeRoundIdx = 0;
+      this._collapsedRounds = new Set();
+      this._expandedRounds = new Set();
+      this._schedFilter = 'auto';
+    }
   }
 
   updated(changedProps) {
@@ -49,6 +68,7 @@ class SoccerLiveBracketCard extends LitElement {
     if (changedProps.has('_activeTab') && this._activeTab === 'schedule') {
       this._scrollScheduleAfterRender();
     }
+    requestAnimationFrame(() => this._syncBracketLayout());
   }
 
   _scrollScheduleAfterRender() {
@@ -92,96 +112,20 @@ class SoccerLiveBracketCard extends LitElement {
 
   _localizeRoundName(round) {
     if (!round) return '';
-    const name = typeof round === 'string' ? round : (round.name || '');
-    if (!name || name === 'Unknown' || name === 'unknown' || name === 'N/A') return '';
-    const lower = name.trim().toLowerCase();
-    const map = {
-      'final': 'round.final',
-      'finals': 'round.final',
-      'semifinals': 'round.semifinals',
-      'semi-finals': 'round.semifinals',
-      'meias-finais': 'round.semifinals',
-      'meia-final': 'round.semifinals',
-      'semifinal': 'round.semifinals',
-      'quarterfinals': 'round.quarterfinals',
-      'quarter-finals': 'round.quarterfinals',
-      'quartos de final': 'round.quarterfinals',
-      'quartas de final': 'round.quarterfinals',
-      'round of 16': 'round.r16',
-      'oitavos de final': 'round.r16',
-      'oitavas de final': 'round.r16',
-      'round of 32': 'round.r32',
-      '1/16 de final': 'round.r32',
-      'round of 64': 'round.r64',
-      '1/32 de final': 'round.r64',
-      'third place': 'round.third_place',
-      '3º e 4º lugar': 'round.third_place',
-      'knockout playoffs': 'round.knockout_playoffs',
-      'knockout round play-offs': 'round.knockout_playoffs',
-      'knockout play-offs': 'round.knockout_playoffs',
-      'knockout-playoffs': 'round.knockout_playoffs',
-      'play-offs': 'round.knockout_playoffs',
-      'playoffs': 'round.knockout_playoffs',
-      'preliminary round': 'round.preliminary',
-      'ronda preliminar': 'round.preliminary',
-      'league phase': 'round.league_phase',
-      'fase de liga': 'round.league_phase',
-      'group stage': 'round.group_stage',
-      'fase de grupos': 'round.group_stage',
-      'chave': 'card.bracket',
-      'bracket': 'card.bracket',
-      'quadro': 'card.bracket',
-      'eliminatórias': 'card.bracket',
-      'eliminatorias': 'card.bracket',
-    };
-    const key = map[lower];
-    return key ? this._t(key) : name;
+    const rawName = typeof round === 'string' ? round : (round.name || '');
+    const info = resolveRoundInfo(rawName);
+    if (info.key) return this._t(info.key, info.vars);
+    return info.fallback;
   }
 
   _roundLabel(round) {
-    const loc = this._localizeRoundName(round);
-    if (loc && loc !== 'Unknown' && loc !== 'unknown' && loc !== 'N/A' && loc.toLowerCase() !== 'chave') return loc;
-    const firstWithInfo = round?.ties?.find(t => (t?.season_info && t.season_info !== 'N/A') || (t?.match_phase && t.match_phase !== 'N/A'));
-    const tieSeasonInfo = firstWithInfo?.season_info || firstWithInfo?.match_phase;
-    const infoLoc = tieSeasonInfo ? this._formatSeasonInfo(tieSeasonInfo) : '';
-    if (infoLoc && infoLoc !== 'Unknown' && infoLoc !== 'N/A') return infoLoc;
-    const count = Array.isArray(round?.ties) ? round.ties.length : (round?.size || 0);
-    if (count === 1) return this._t('round.final');
-    if (count === 2) return this._t('round.semifinals');
-    if (count === 4) return this._t('round.quarterfinals');
-    if (count === 8) return this._t('round.r16');
-    if (count === 16) return this._t('round.r32');
-    return this._t('card.bracket') || 'Eliminatórias';
+    return formatBracketRoundLabel(round, (k, vars) => this._t(k, vars));
   }
 
   _formatSeasonInfo(s) {
-    if (!s || s === 'N/A' || s === 'Unknown' || s === 'unknown') return '';
-    const slug = String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const map = {
-      'round-of-64': 'round.r64',
-      'round-of-32': 'round.r32',
-      'round-of-16': 'round.r16',
-      'quarterfinals': 'round.quarterfinals',
-      'semifinals': 'round.semifinals',
-      'final': 'round.final',
-      'third-place': 'round.third_place',
-      'knockout-playoffs': 'round.knockout_playoffs',
-      'knockout-round': 'round.knockout_playoffs',
-      'play-offs': 'round.knockout_playoffs',
-      'playoffs': 'round.knockout_playoffs',
-      'preliminary': 'round.preliminary',
-      'preliminary-round': 'round.preliminary',
-      'league-phase': 'round.league_phase',
-      'group-stage': 'round.group_stage',
-      'bracket': 'card.bracket',
-      'chave': 'card.bracket',
-      'quadro': 'card.bracket',
-    };
-    if (slug in map) {
-      if (!map[slug]) return '';
-      return this._t(map[slug]);
-    }
-    return s.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+    const info = resolveRoundInfo(s);
+    if (info.key) return this._t(info.key, info.vars);
+    return info.fallback;
   }
 
   _matchesMyTeam(name) {
@@ -464,67 +408,78 @@ class SoccerLiveBracketCard extends LitElement {
     const bPen = penFor(single, b) ?? penFor(leg2, b) ?? tie.team_b_penalties ?? tie.penalties_b;
     const hasPenalties = aPen !== null && aPen !== undefined && bPen !== null && bPen !== undefined;
 
-    const isLive = (leg1 && leg1.state === 'in') || (leg2 && leg2.state === 'in') || (single && single.state === 'in');
-    const isPending = !leg1 && !single;
+    const { isLive, isPending, isTwoLegs, anyPlayed, showScoreBoxes, showTiedAgg } =
+      classifyTieState(tie, aSingle, bSingle, aL1, aL2);
     const hasMyTeam = this._myTeam ? this._tieHasMyTeam(tie) : null;
-    const isTwoLegs = !single && (leg1 || leg2 || (aL1 !== null && aL2 !== null));
     const tieDate = this._matchDate(single) || this._matchDate(leg2) || this._matchDate(leg1) || tie.first_leg_date;
+    const formatHeadDate = () => {
+      if (!tieDate) return '';
+      const dStr = this._formatDate(tieDate);
+      if (!isTwoLegs && !anyPlayed) {
+        const parsed = parseMatchDate(tieDate);
+        if (parsed && (parsed.getHours() !== 0 || parsed.getMinutes() !== 0)) {
+          const tStr = this._formatTime(tieDate);
+          if (tStr) return `${dStr} · ${tStr}`;
+        }
+      }
+      return dStr;
+    };
+    const headDate = formatHeadDate();
+    const statusLabel = hasPenalties ? 'T (P)' : (tie.completed ? 'TR' : '');
+    const hasLogoA = Boolean(a.logo && a.logo !== 'N/A');
+    const hasLogoB = Boolean(b.logo && b.logo !== 'N/A');
+    const alignLogos = hasLogoA || hasLogoB;
+    const showPendingFoot = isPending && (!a.name || !b.name || !headDate);
+    const hasFoot = isLive || (tie.aggregate && anyPlayed) || showTiedAgg || showPendingFoot || (tie.completed && hasMyTeam);
+
+    const renderTeamRow = (team, hasLogo, isWinner, isLoser, singleScore, leg1Score, leg2Score, penScore) => html`
+      <div class="tie-row ${isWinner ? 'winner' : ''} ${isLoser ? 'loser' : ''}">
+        <div class="team-brand">
+          ${hasLogo
+            ? html`<img src="${team.logo}" alt="${team.name || ''}" @error=${e => { e.target.style.visibility = 'hidden'; }} />`
+            : alignLogos ? html`<span class="tlogo-ph" aria-hidden="true"></span>` : ''}
+          <span class="tname" title="${team.name || ''}">${team.abbrev || team.name || this._t('bracket.tbd')}</span>
+        </div>
+        ${showScoreBoxes || isWinner ? html`
+          <span class="legs">
+            ${showScoreBoxes ? (isTwoLegs ? html`
+              <span class="leg">${this._formatScore(leg1Score)}</span>
+              <span class="leg">${this._formatScore(leg2Score)}</span>
+            ` : html`
+              <span class="leg">${this._formatScore(singleScore)}${hasPenalties && penScore != null ? ` (${penScore})` : ''}</span>
+            `) : ''}
+            ${isWinner ? html`<span class="winner-arrow">◀</span>` : (showScoreBoxes ? html`<span class="winner-arrow-spacer"></span>` : '')}
+          </span>
+        ` : ''}
+      </div>
+    `;
 
     return html`
       <div class="tie ${isLive ? 'live' : ''} ${tie.completed ? 'done' : ''} ${hasMyTeam === true ? 'my-team' : ''} ${hasMyTeam === false ? 'other-team' : ''}">
         ${isTwoLegs ? html`
           <div class="tie-head">
-            <span class="tie-head-phase">${tieDate ? this._formatDate(tieDate) : ''}</span>
+            <span class="tie-head-phase">${headDate}</span>
             <div class="tie-head-legs">
               <span class="leg-pill">F1</span>
               <span class="leg-pill">F2</span>
             </div>
           </div>
-        ` : (single && (tieDate || hasPenalties)) ? html`
+        ` : (headDate || statusLabel) ? html`
           <div class="tie-head">
-            <span class="tie-head-phase">${tieDate ? this._formatDate(tieDate) : ''}</span>
-            <span class="tie-head-status">${hasPenalties ? 'T (P)' : (tie.completed ? 'TR' : '')}</span>
+            <span class="tie-head-phase">${headDate}</span>
+            ${statusLabel ? html`<span class="tie-head-status">${statusLabel}</span>` : ''}
           </div>
         ` : ''}
 
-        <div class="tie-row ${isAWinner ? 'winner' : ''} ${isBWinner ? 'loser' : ''}">
-          <div class="team-brand">
-            ${a.logo ? html`<img src="${a.logo}" alt="${a.name || ''}" @error=${e => e.target.style.display='none'} />` : ''}
-            <span class="tname" title="${a.name || ''}">${a.abbrev || a.name || this._t('bracket.tbd')}</span>
-          </div>
-          <span class="legs">
-            ${single ? html`
-              <span class="leg">${this._formatScore(aSingle)}${hasPenalties && aPen != null ? ` (${aPen})` : ''}</span>
-            ` : html`
-              <span class="leg">${this._formatScore(aL1)}</span>
-              <span class="leg">${this._formatScore(aL2)}</span>
-            `}
-            ${isAWinner ? html`<span class="winner-arrow">◀</span>` : html`<span class="winner-arrow-spacer"></span>`}
-          </span>
-        </div>
+        ${renderTeamRow(a, hasLogoA, isAWinner, isBWinner, aSingle, aL1, aL2, aPen)}
+        ${renderTeamRow(b, hasLogoB, isBWinner, isAWinner, bSingle, bL1, bL2, bPen)}
 
-        <div class="tie-row ${isBWinner ? 'winner' : ''} ${isAWinner ? 'loser' : ''}">
-          <div class="team-brand">
-            ${b.logo ? html`<img src="${b.logo}" alt="${b.name || ''}" @error=${e => e.target.style.display='none'} />` : ''}
-            <span class="tname" title="${b.name || ''}">${b.abbrev || b.name || this._t('bracket.tbd')}</span>
-          </div>
-          <span class="legs">
-            ${single ? html`
-              <span class="leg">${this._formatScore(bSingle)}${hasPenalties && bPen != null ? ` (${bPen})` : ''}</span>
-            ` : html`
-              <span class="leg">${this._formatScore(bL1)}</span>
-              <span class="leg">${this._formatScore(bL2)}</span>
-            `}
-            ${isBWinner ? html`<span class="winner-arrow">◀</span>` : html`<span class="winner-arrow-spacer"></span>`}
-          </span>
-        </div>
-
-        ${isLive || tie.aggregate || tie.tied || isPending || (tie.completed && hasMyTeam) ? html`
+        ${hasFoot ? html`
           <div class="tie-foot">
             ${isLive ? html`<span class="live-badge"><span class="dot"></span>${this._t('status.live')}</span>` : ''}
-            ${tie.aggregate ? html`<span class="agg">${this._t('bracket.agg')} ${tie.aggregate}</span>` : ''}
-            ${!tie.aggregate && tie.tied ? html`<span class="agg tied">${this._t('bracket.tied_agg')}</span>` : ''}
-            ${isPending ? html`<span class="date pending">${this._t('bracket.tbd')}</span>` : ''}
+            ${tie.aggregate && anyPlayed ? html`<span class="agg">${this._t('bracket.agg')} ${tie.aggregate}</span>` : ''}
+            ${showTiedAgg ? html`<span class="agg tied">${this._t('bracket.tied_agg')}</span>` : ''}
+            ${showPendingFoot ? html`<span class="date pending">${this._t('bracket.tbd')}</span>` : ''}
             ${tie.completed && hasMyTeam
               ? this._matchesMyTeam(tie.winner_team)
                 ? html`<span class="my-result won">✓ ${this._t('bracket.won')}</span>`
@@ -889,80 +844,7 @@ class SoccerLiveBracketCard extends LitElement {
   }
 
   _normalizeBracketRounds(rawRounds) {
-    if (!Array.isArray(rawRounds) || rawRounds.length === 0) return [];
-    const normalized = [];
-
-    for (const round of rawRounds) {
-      const ties = Array.isArray(round?.ties) ? round.ties : [];
-      if (ties.length === 0) {
-        normalized.push(round);
-        continue;
-      }
-
-      // Check if ties have distinct season_info or match_phase
-      const phases = [];
-      const phaseSet = new Set();
-      for (const t of ties) {
-        const p = t.season_info || t.match_phase || t.round || t.phase;
-        if (p && p !== 'N/A' && p !== 'Unknown') {
-          if (!phaseSet.has(p)) {
-            phaseSet.add(p);
-            phases.push(p);
-          }
-        }
-      }
-
-      if (phases.length > 1) {
-        const byPhase = new Map();
-        for (const t of ties) {
-          const p = t.season_info || t.match_phase || t.round || t.phase || round.name;
-          if (!byPhase.has(p)) byPhase.set(p, []);
-          byPhase.get(p).push(t);
-        }
-        for (const [pName, pTies] of byPhase.entries()) {
-          normalized.push({
-            ...round,
-            name: pName,
-            size: pTies.length,
-            ties: pTies,
-          });
-        }
-      } else if (ties.length === 23) {
-        normalized.push({ ...round, name: 'Knockout Playoffs', size: 8, ties: ties.slice(0, 8) });
-        normalized.push({ ...round, name: 'Round of 16', size: 8, ties: ties.slice(8, 16) });
-        normalized.push({ ...round, name: 'Quarterfinals', size: 4, ties: ties.slice(16, 20) });
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(20, 22) });
-        normalized.push({ ...round, name: 'Final', size: 1, ties: ties.slice(22, 23) });
-      } else if (ties.length === 22) {
-        normalized.push({ ...round, name: 'Knockout Playoffs', size: 8, ties: ties.slice(0, 8) });
-        normalized.push({ ...round, name: 'Round of 16', size: 8, ties: ties.slice(8, 16) });
-        normalized.push({ ...round, name: 'Quarterfinals', size: 4, ties: ties.slice(16, 20) });
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(20, 22) });
-      } else if (ties.length === 15) {
-        normalized.push({ ...round, name: 'Round of 16', size: 8, ties: ties.slice(0, 8) });
-        normalized.push({ ...round, name: 'Quarterfinals', size: 4, ties: ties.slice(8, 12) });
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(12, 14) });
-        normalized.push({ ...round, name: 'Final', size: 1, ties: ties.slice(14, 15) });
-      } else if (ties.length === 14) {
-        normalized.push({ ...round, name: 'Round of 16', size: 8, ties: ties.slice(0, 8) });
-        normalized.push({ ...round, name: 'Quarterfinals', size: 4, ties: ties.slice(8, 12) });
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(12, 14) });
-      } else if (ties.length === 7) {
-        normalized.push({ ...round, name: 'Quarterfinals', size: 4, ties: ties.slice(0, 4) });
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(4, 6) });
-        normalized.push({ ...round, name: 'Final', size: 1, ties: ties.slice(6, 7) });
-      } else if (ties.length === 6) {
-        normalized.push({ ...round, name: 'Quarterfinals', size: 4, ties: ties.slice(0, 4) });
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(4, 6) });
-      } else if (ties.length === 3) {
-        normalized.push({ ...round, name: 'Semifinals', size: 2, ties: ties.slice(0, 2) });
-        normalized.push({ ...round, name: 'Final', size: 1, ties: ties.slice(2, 3) });
-      } else {
-        normalized.push(round);
-      }
-    }
-
-    return normalized;
+    return sortBracketRounds(rawRounds);
   }
 
   _renderRoundConnector(outputCount) {
@@ -979,7 +861,7 @@ class SoccerLiveBracketCard extends LitElement {
       lines.push(svg`<line x1="50%" y1="${yMid}%" x2="100%" y2="${yMid}%" />`);
     }
     return html`
-      <div class="round-connector">
+      <div class="round-connector" aria-hidden="true">
         <svg preserveAspectRatio="none">
           ${lines}
         </svg>
@@ -987,26 +869,107 @@ class SoccerLiveBracketCard extends LitElement {
     `;
   }
 
+  _syncRoundNavScroll(idx) {
+    const nav = this.shadowRoot?.querySelector('.bracket-round-nav');
+    const navBtn = nav?.querySelector(`.round-nav-tab:nth-child(${idx + 1})`);
+    if (!nav || !navBtn) return;
+    const navLeft = navBtn.offsetLeft - (nav.clientWidth - navBtn.offsetWidth) / 2;
+    nav.scrollTo({ left: Math.max(0, navLeft), behavior: 'smooth' });
+  }
+
+  _syncBracketLayout() {
+    const container = this.shadowRoot?.querySelector('.rounds-container');
+    if (!container) return;
+
+    if (typeof ResizeObserver !== 'undefined' && this._observedContainer !== container) {
+      this._resizeObserver?.disconnect();
+      this._resizeObserver = new ResizeObserver(() => this._syncBracketLayout());
+      this._resizeObserver.observe(container);
+      this._observedContainer = container;
+    }
+
+    if (this._compact || this._cardStyle === 'tree') {
+      if (container.style.height) container.style.height = '';
+      return;
+    }
+
+    const cols = [...container.querySelectorAll('.round')];
+    if (!cols.length) return;
+
+    const activeIdx = Math.min(this._activeRoundIdx ?? 0, cols.length - 1);
+    const styles = getComputedStyle(container);
+    const padY = (parseFloat(styles.paddingTop) || 0) + (parseFloat(styles.paddingBottom) || 0);
+    const padX = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
+    const gapPerTie = 8;
+
+    let maxRemainingInnerH = 0;
+    for (let i = activeIdx; i < cols.length; i++) {
+      const ties = [...cols[i].querySelectorAll('.tie')];
+      let innerH = 0;
+      for (const tie of ties) {
+        innerH += tie.getBoundingClientRect().height + gapPerTie;
+      }
+      if (innerH > maxRemainingInnerH) maxRemainingInnerH = innerH;
+    }
+
+    if (maxRemainingInnerH > 0) {
+      const targetH = `${Math.ceil(maxRemainingInnerH + padY)}px`;
+      if (container.style.height !== targetH) container.style.height = targetH;
+    }
+
+    const spacer = container.querySelector('.rounds-end-spacer');
+    if (spacer) {
+      spacer.style.flexBasis = '0px';
+      const lastCol = cols[cols.length - 1];
+      const needsScroll = container.scrollWidth > container.clientWidth + 2;
+      const endW = needsScroll && lastCol
+        ? Math.max(0, container.clientWidth - lastCol.offsetWidth - padX)
+        : 0;
+      const basis = `${Math.round(endW)}px`;
+      if (spacer.style.flexBasis !== basis) spacer.style.flexBasis = basis;
+    }
+  }
+
   _scrollToRound(idx) {
     this._activeRoundIdx = idx;
+    this._scrollLockTarget = idx;
+    clearTimeout(this._scrollLockTimer);
+    this._scrollLockTimer = setTimeout(() => { this._scrollLockTarget = null; }, 550);
+    this._syncRoundNavScroll(idx);
+    this._syncBracketLayout();
     const container = this.shadowRoot?.querySelector('.rounds-container');
-    const target = this.shadowRoot?.getElementById(`round-col-${idx}`);
-    if (container && target) {
-      const left = target.offsetLeft - container.offsetLeft;
-      container.scrollTo({ left, behavior: 'smooth' });
+    const roundCols = container ? [...container.querySelectorAll('.round')] : [];
+    const target = roundCols[idx];
+    const firstCol = roundCols[0];
+    if (container && target && firstCol) {
+      const targetLeft = target.offsetLeft - firstCol.offsetLeft;
+      const maxLeft = Math.max(0, container.scrollWidth - container.clientWidth);
+      container.scrollTo({ left: Math.min(targetLeft, maxLeft), behavior: 'smooth' });
     }
   }
 
   _onRoundsScroll(e) {
     const container = e.target;
-    if (!container) return;
-    const scrollLeft = container.scrollLeft;
-    const roundCols = container.querySelectorAll('.round');
+    if (!container || this._compact) return;
+    const roundCols = [...container.querySelectorAll('.round')];
     if (!roundCols.length) return;
+    const baseLeft = roundCols[0].offsetLeft;
+    const scrollLeft = container.scrollLeft;
+
+    if (this._scrollLockTarget !== null && this._scrollLockTarget !== undefined) {
+      const lockCol = roundCols[this._scrollLockTarget];
+      const lockLeft = lockCol ? Math.min(lockCol.offsetLeft - baseLeft, Math.max(0, container.scrollWidth - container.clientWidth)) : 0;
+      if (Math.abs(scrollLeft - lockLeft) < 6) {
+        this._scrollLockTarget = null;
+      } else {
+        return;
+      }
+    }
+
     let closestIdx = 0;
     let minDiff = Infinity;
     roundCols.forEach((col, idx) => {
-      const diff = Math.abs((col.offsetLeft - container.offsetLeft) - scrollLeft);
+      const diff = Math.abs((col.offsetLeft - baseLeft) - scrollLeft);
       if (diff < minDiff) {
         minDiff = diff;
         closestIdx = idx;
@@ -1014,8 +977,8 @@ class SoccerLiveBracketCard extends LitElement {
     });
     if (this._activeRoundIdx !== closestIdx) {
       this._activeRoundIdx = closestIdx;
-      const navBtn = this.shadowRoot?.querySelector(`.bracket-round-nav .round-nav-tab:nth-child(${closestIdx + 1})`);
-      navBtn?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      this._syncRoundNavScroll(closestIdx);
+      this._syncBracketLayout();
     }
   }
 
@@ -1025,72 +988,19 @@ class SoccerLiveBracketCard extends LitElement {
     const stateObj = this.hass.states[this._config.entity];
     if (!stateObj) return html`<ha-card class="empty">${this._t('generic.unknown_entity')}: ${this._config.entity}</ha-card>`;
 
-    const getRoundRank = (round) => {
-      const name = String(round?.name || '').trim().toLowerCase();
-      const tiesCount = Array.isArray(round?.ties) ? round.ties.length : (round?.size || 0);
-
-      const nameRanks = {
-        'preliminary': 1,
-        'preliminary round': 1,
-        'ronda preliminar': 1,
-        'league phase': 2,
-        'fase de liga': 2,
-        'group stage': 2,
-        'fase de grupos': 2,
-        'round of 64': 10,
-        '1/32 de final': 10,
-        'round of 32': 20,
-        '1/16 de final': 20,
-        'knockout playoffs': 25,
-        'knockout-playoffs': 25,
-        'knockout play-offs': 25,
-        'knockout round play-offs': 25,
-        'play-offs': 25,
-        'playoffs': 25,
-        'round of 16': 30,
-        'oitavos de final': 30,
-        'oitavas de final': 30,
-        'quarterfinals': 40,
-        'quarter-finals': 40,
-        'quartos de final': 40,
-        'quartas de final': 40,
-        'semifinals': 50,
-        'semi-finals': 50,
-        'meias-finais': 50,
-        'third place': 60,
-        '3º e 4º lugar': 60,
-        'final': 90,
-        'finals': 90,
-      };
-
-      if (name in nameRanks) return nameRanks[name];
-
-      // If tiesCount is known, infer round order: more ties = earlier round, 1 tie = Final
-      if (tiesCount > 0) {
-        if (tiesCount === 1) return 90;
-        if (tiesCount === 2) return 50;
-        if (tiesCount <= 4) return 40;
-        if (tiesCount <= 8) return 30;
-        if (tiesCount <= 16) return 20;
-        return 15;
-      }
-
-      return 50;
-    };
-
     const rawRounds = stateObj.attributes.rounds || [];
-    const normalizedRounds = this._normalizeBracketRounds(rawRounds);
-    const rounds = [...normalizedRounds].sort((a, b) => getRoundRank(a) - getRoundRank(b));
+    const rounds = sortBracketRounds(rawRounds);
     const activeRound = Math.min(this._activeRoundIdx ?? 0, Math.max(0, rounds.length - 1));
 
     const groupsEntityId = this._config.groups_entity;
     const groupsStateObj = groupsEntityId ? this.hass.states[groupsEntityId] : null;
-    const groupsData = (groupsStateObj?.attributes?.standings_groups || []).filter(g => g.standings?.length);
+    const rawGroups = groupsStateObj?.attributes?.standings_groups || stateObj.attributes.standings_groups || [];
+    const groupsData = rawGroups.filter(g => g.standings?.length);
     const hasGroups = groupsData.length > 0;
 
     const matchesEntityId = this._config.matches_entity || this._matchesEntity;
     const matchesStateObj = matchesEntityId ? this.hass.states[matchesEntityId] : null;
-    const scheduleMatches = matchesStateObj?.attributes?.matches || [];
+    const scheduleMatches = matchesStateObj?.attributes?.matches || stateObj.attributes.matches || [];
     const hasSchedule = scheduleMatches.length > 0;
 
     if (rounds.length === 0 && !hasGroups && !hasSchedule) {
@@ -1104,6 +1014,13 @@ class SoccerLiveBracketCard extends LitElement {
           </div>
         </ha-card>
       `);
+    }
+
+    const effectiveTab = this._userSelectedTab
+      ? this._activeTab
+      : (rounds.length > 0 ? 'bracket' : hasGroups ? 'groups' : hasSchedule ? 'schedule' : 'bracket');
+    if (this._activeTab !== effectiveTab && !this._userSelectedTab) {
+      this._activeTab = effectiveTab;
     }
 
     const lastRound = rounds[rounds.length - 1];
@@ -1126,76 +1043,86 @@ class SoccerLiveBracketCard extends LitElement {
 
         ${(hasGroups || hasSchedule) ? html`
           <div class="bracket-tabs" role="tablist">
-            <span class="bracket-tab ${this._activeTab === 'bracket' ? 'active' : ''}"
-                  role="tab" tabindex="0" aria-selected="${this._activeTab === 'bracket'}"
-                  @click=${() => { this._activeTab = 'bracket'; }}
-                  @keydown=${e => this._kbActivate(e, () => { this._activeTab = 'bracket'; })}>
+            <span class="bracket-tab ${effectiveTab === 'bracket' ? 'active' : ''}"
+                  role="tab" tabindex="0" aria-selected="${effectiveTab === 'bracket'}"
+                  @click=${() => { this._userSelectedTab = true; this._activeTab = 'bracket'; }}
+                  @keydown=${e => this._kbActivate(e, () => { this._userSelectedTab = true; this._activeTab = 'bracket'; })}>
               🏆 ${this._t('bracket.tab_bracket')}
             </span>
             ${hasGroups ? html`
-              <span class="bracket-tab ${this._activeTab === 'groups' ? 'active' : ''}"
-                    role="tab" tabindex="0" aria-selected="${this._activeTab === 'groups'}"
-                    @click=${() => { this._activeTab = 'groups'; }}
-                    @keydown=${e => this._kbActivate(e, () => { this._activeTab = 'groups'; })}>
+              <span class="bracket-tab ${effectiveTab === 'groups' ? 'active' : ''}"
+                    role="tab" tabindex="0" aria-selected="${effectiveTab === 'groups'}"
+                    @click=${() => { this._userSelectedTab = true; this._activeTab = 'groups'; }}
+                    @keydown=${e => this._kbActivate(e, () => { this._userSelectedTab = true; this._activeTab = 'groups'; })}>
                 📊 ${groupsData.length <= 1 ? this._t('card.standings') : this._t('bracket.tab_groups')}
               </span>
             ` : ''}
             ${hasSchedule ? html`
-              <span class="bracket-tab ${this._activeTab === 'schedule' ? 'active' : ''}"
-                    role="tab" tabindex="0" aria-selected="${this._activeTab === 'schedule'}"
-                    @click=${() => { this._activeTab = 'schedule'; }}
-                    @keydown=${e => this._kbActivate(e, () => { this._activeTab = 'schedule'; })}>
+              <span class="bracket-tab ${effectiveTab === 'schedule' ? 'active' : ''}"
+                    role="tab" tabindex="0" aria-selected="${effectiveTab === 'schedule'}"
+                    @click=${() => { this._userSelectedTab = true; this._activeTab = 'schedule'; }}
+                    @keydown=${e => this._kbActivate(e, () => { this._userSelectedTab = true; this._activeTab = 'schedule'; })}>
                 📅 ${this._t('bracket.tab_schedule')}
               </span>
             ` : ''}
           </div>
         ` : ''}
 
-        ${this._activeTab === 'groups' && hasGroups
+        ${effectiveTab === 'groups' && hasGroups
           ? this._renderGroups(groupsData)
-          : this._activeTab === 'schedule' && hasSchedule
+          : effectiveTab === 'schedule' && hasSchedule
             ? this._renderSchedule(scheduleMatches)
-            : this._cardStyle === 'tree'
-            ? this._renderTree(rounds)
-            : html`
-              ${rounds.length > 1 && !this._compact ? html`
-                <div class="bracket-round-nav" role="tablist">
-                  ${rounds.map((round, idx) => {
-                    const isActive = activeRound === idx;
-                    return html`
-                      <button
-                        class="round-nav-tab ${isActive ? 'active' : ''}"
-                        role="tab"
-                        aria-selected="${isActive ? 'true' : 'false'}"
-                        @click=${() => this._scrollToRound(idx)}
-                      >
-                        ${this._roundLabel(round)}
-                      </button>
-                    `;
-                  })}
+            : rounds.length === 0
+              ? html`
+                <div class="empty-state">
+                  <div class="empty-icon">🏆</div>
+                  <div class="empty-title">${this._t('bracket.empty.title')}</div>
+                  <div class="empty-sub">${this._t('bracket.empty.sub')}</div>
                 </div>
-              ` : ''}
-              <div class="rounds-container ${this._compact ? 'compact' : ''}"
-                   @scroll=${(e) => this._onRoundsScroll(e)}>
-                ${rounds.map((round, idx) => {
-                  const nextRound = rounds[idx + 1];
-                  const hasConnector = !this._compact && nextRound && round.ties.length === nextRound.ties.length * 2;
-                  return html`
-                  <div id="round-col-${idx}" class="round">
-                    ${this._compact ? html`
-                      <div class="round-col-header">
-                        <span class="round-col-name">${this._roundLabel(round)}</span>
-                      </div>
-                    ` : ''}
-                    <div class="round-ties"
-                         style="${this._compact ? 'display:grid;grid-template-columns:1fr 1fr;gap:8px;' : ''}">
-                      ${round.ties.map(tie => this._renderTie(tie))}
+              `
+              : this._cardStyle === 'tree'
+                ? this._renderTree(rounds)
+                : html`
+                  ${rounds.length > 1 && !this._compact ? html`
+                    <div class="bracket-round-nav" role="tablist">
+                      ${rounds.map((round, idx) => {
+                        const isActive = activeRound === idx;
+                        return html`
+                          <button
+                            class="round-nav-tab ${isActive ? 'active' : ''}"
+                            role="tab"
+                            aria-selected="${isActive ? 'true' : 'false'}"
+                            @click=${() => this._scrollToRound(idx)}
+                          >
+                            ${this._roundLabel(round)}
+                          </button>
+                        `;
+                      })}
                     </div>
+                  ` : ''}
+                  <div class="rounds-container ${this._compact ? 'compact' : ''}"
+                       @scroll=${(e) => this._onRoundsScroll(e)}>
+                    ${rounds.map((round, idx) => {
+                      const nextRound = rounds[idx + 1];
+                      const hasConnector = !this._compact && nextRound && round.ties.length === nextRound.ties.length * 2;
+                      const isPast = !this._compact && idx < activeRound;
+                      return html`
+                      <div id="round-col-${idx}" class="round ${isPast ? 'past-round' : ''}">
+                        ${this._compact || rounds.length <= 1 ? html`
+                          <div class="round-col-header">
+                            <span class="round-col-name">${this._roundLabel(round)}</span>
+                          </div>
+                        ` : ''}
+                        <div class="round-ties"
+                             style="${this._compact ? 'display:grid;grid-template-columns:1fr 1fr;gap:8px;' : ''}">
+                          ${round.ties.map(tie => this._renderTie(tie))}
+                        </div>
+                      </div>
+                      ${hasConnector ? this._renderRoundConnector(nextRound.ties.length) : ''}
+                    `;})}
+                    ${!this._compact && rounds.length > 1 ? html`<div class="rounds-end-spacer" aria-hidden="true"></div>` : ''}
                   </div>
-                  ${hasConnector ? this._renderRoundConnector(nextRound.ties.length) : ''}
-                `;})}
-              </div>
-            `
+                `
         }
       </ha-card>
     `;
@@ -1216,7 +1143,7 @@ class SoccerLiveBracketCard extends LitElement {
       }
       ha-card {
         position: relative;
-        overflow: hidden;
+        overflow: clip;
         border-radius: 20px;
         padding: 0;
         box-shadow: 0 4px 24px rgba(0,0,0,0.15);
@@ -1280,29 +1207,60 @@ class SoccerLiveBracketCard extends LitElement {
         color: var(--cl-text);
       }
       .round-nav-tab.active {
+        color: var(--cl-accent);
+        border-bottom-color: var(--cl-accent);
+        font-weight: 700;
+      }
+      :host([data-appearance="dark"]) .round-nav-tab.active {
         color: #8ab4f8;
         border-bottom-color: #8ab4f8;
-        font-weight: 700;
+      }
+      .round-nav-tab:focus-visible {
+        outline: 2px solid var(--cl-accent);
+        outline-offset: -2px;
+        border-radius: 6px;
       }
 
       .rounds-container {
         position: relative; z-index: 1;
         display: flex;
-        gap: 8px;
-        padding: 12px 14px 16px 14px;
+        align-items: stretch;
+        gap: 0;
+        padding: 10px 12px 14px 12px;
+        box-sizing: border-box;
         overflow-x: auto;
+        overflow-y: hidden;
         scroll-snap-type: x mandatory;
-        scrollbar-width: thin;
+        scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
+        transition: height 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .rounds-container::-webkit-scrollbar {
+        display: none;
+      }
+      @media (pointer: fine) {
+        .rounds-container { scrollbar-width: thin; }
+        .rounds-container::-webkit-scrollbar { display: block; height: 4px; }
+        .rounds-container::-webkit-scrollbar-thumb {
+          background: var(--cl-divider);
+          border-radius: 2px;
+        }
       }
       .round {
-        flex: 0 0 215px;
-        min-width: 215px;
-        max-width: 235px;
+        flex: 0 0 212px;
+        min-width: 212px;
+        max-width: 232px;
         scroll-snap-align: start;
         display: flex; flex-direction: column;
         gap: 8px;
-        justify-content: space-around;
+      }
+      .round + .round {
+        margin-left: 12px;
+      }
+      .rounds-end-spacer {
+        flex: 0 0 0px;
+        height: 1px;
+        pointer-events: none;
       }
       .round-col-header {
         padding: 4px 6px;
@@ -1317,21 +1275,25 @@ class SoccerLiveBracketCard extends LitElement {
       }
       .round-ties {
         display: flex; flex-direction: column;
-        gap: 8px;
+        gap: 0;
         justify-content: space-around;
         flex: 1;
         min-height: 100%;
       }
+      .round.past-round .round-ties {
+        justify-content: flex-start;
+        gap: 8px;
+      }
       .round-connector {
-        flex: 0 0 16px;
-        min-width: 16px;
+        flex: 0 0 18px;
+        min-width: 18px;
         display: flex;
         align-items: stretch;
       }
       .round-connector svg {
         width: 100%;
         height: 100%;
-        stroke: var(--cl-divider);
+        stroke: var(--cl-bar-separator, var(--cl-glass-border));
         stroke-width: 1.5;
         fill: none;
       }
@@ -1341,7 +1303,7 @@ class SoccerLiveBracketCard extends LitElement {
         border: 1px solid var(--cl-glass-border);
         border-radius: 12px;
         padding: 6px 10px;
-        transition: all 0.2s ease;
+        transition: border-color 0.2s ease, transform 0.2s ease;
         position: relative;
       }
       .tie:hover {
@@ -1353,7 +1315,7 @@ class SoccerLiveBracketCard extends LitElement {
         box-shadow: 0 0 0 1px var(--cl-live), 0 0 12px var(--cl-live-glow);
       }
       .tie.done {
-        border-color: rgba(255, 255, 255, 0.08);
+        border-color: var(--cl-glass-border);
       }
 
       .tie-head {
@@ -1367,9 +1329,8 @@ class SoccerLiveBracketCard extends LitElement {
         font-size: 10px;
         font-weight: 600;
         color: var(--cl-text-2);
-        opacity: 0.8;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        opacity: 0.85;
+        letter-spacing: 0.02em;
       }
       .tie-head-status {
         font-size: 9px;
@@ -1377,7 +1338,8 @@ class SoccerLiveBracketCard extends LitElement {
         color: var(--cl-text-2);
         padding: 1px 5px;
         border-radius: 4px;
-        background: rgba(255, 255, 255, 0.08);
+        background: var(--cl-chip-bg, rgba(127, 127, 127, 0.12));
+        border: 1px solid var(--cl-divider);
       }
       .tie-head-legs {
         display: flex;
@@ -1389,9 +1351,10 @@ class SoccerLiveBracketCard extends LitElement {
         font-size: 8px;
         font-weight: 700;
         color: var(--cl-text-2);
-        background: rgba(255, 255, 255, 0.08);
+        background: var(--cl-chip-bg, rgba(127, 127, 127, 0.12));
+        border: 1px solid var(--cl-divider);
         padding: 1px 4px;
-        border-radius: 3px;
+        border-radius: 4px;
         min-width: 18px;
         text-align: center;
       }
@@ -1401,6 +1364,13 @@ class SoccerLiveBracketCard extends LitElement {
         gap: 6px;
         min-width: 0;
         overflow: hidden;
+      }
+      .tlogo-ph {
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--cl-chip-bg, rgba(127, 127, 127, 0.14));
+        flex-shrink: 0;
       }
       .winner-arrow {
         font-size: 8px;
@@ -1419,7 +1389,7 @@ class SoccerLiveBracketCard extends LitElement {
         display: grid;
         grid-template-columns: 1fr auto;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         padding: 3px 0;
       }
       .tie-row + .tie-row {
@@ -1428,6 +1398,7 @@ class SoccerLiveBracketCard extends LitElement {
       .tie-row img {
         width: 18px; height: 18px;
         object-fit: contain;
+        flex-shrink: 0;
       }
       .tie-row .tname {
         font-size: 12px;
@@ -1444,6 +1415,7 @@ class SoccerLiveBracketCard extends LitElement {
 
       .legs {
         display: inline-flex;
+        align-items: center;
         gap: 4px;
       }
       .leg {
@@ -1454,7 +1426,7 @@ class SoccerLiveBracketCard extends LitElement {
         font-variant-numeric: tabular-nums;
         padding: 1px 4px;
         border-radius: 4px;
-        background: rgba(255,255,255,0.06);
+        background: rgba(127, 127, 127, 0.12);
         color: var(--cl-text);
       }
       .tie-row.winner .leg {
@@ -1462,7 +1434,7 @@ class SoccerLiveBracketCard extends LitElement {
         font-weight: 800;
       }
       .tie-row.loser .leg {
-        opacity: 0.5;
+        opacity: 0.55;
       }
 
       .tie-foot {
@@ -1523,7 +1495,7 @@ class SoccerLiveBracketCard extends LitElement {
 
       /* Team highlight */
       .tie.my-team { border-color: var(--cl-green) !important; box-shadow: 0 0 16px rgba(16,185,129,0.25); }
-      .tie.other-team { opacity: 0.45; }
+      .tie.other-team { opacity: 0.68; }
       .mini-tie.my-team { border-color: var(--cl-green) !important; box-shadow: 0 0 12px rgba(16,185,129,0.3); }
       .mini-tie.other-team { opacity: 0.38; filter: grayscale(0.3); }
 
@@ -1649,35 +1621,37 @@ class SoccerLiveBracketCard extends LitElement {
         animation: pulse 1.2s ease-in-out infinite;
       }
 
-      /* Compact mode (vertical, single column per round) */
+      /* Compact mode (vertical, stacked rounds) */
       .rounds-container.compact {
         flex-direction: column;
         overflow-x: visible;
+        overflow-y: visible;
+        gap: 14px;
+        transition: none;
       }
       .rounds-container.compact .round {
         flex: none;
         min-width: 0;
+        max-width: none;
+      }
+      .rounds-container.compact .round + .round {
+        margin-left: 0;
+      }
+      .rounds-container.compact .round-ties {
+        justify-content: flex-start;
+        gap: 8px;
+        min-height: 0;
       }
 
       @media (max-width: 600px) {
-        ha-card.style-list .rounds-container.compact {
-          flex-direction: column;
-        }
-        ha-card.style-list .rounds-container.compact .round {
-          flex: none;
-          min-width: 0;
-        }
         ha-card.style-list .rounds-container:not(.compact) {
-          flex-direction: row;
-          overflow-x: auto;
-          scroll-snap-type: x mandatory;
           padding: 10px 12px 14px 12px;
-          gap: 8px;
+          gap: 0;
         }
         ha-card.style-list .rounds-container:not(.compact) .round {
-          flex: 0 0 215px;
-          min-width: 215px;
-          max-width: 235px;
+          flex: 0 0 212px;
+          min-width: 212px;
+          max-width: 232px;
           scroll-snap-align: start;
         }
       }

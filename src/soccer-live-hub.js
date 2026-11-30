@@ -6,7 +6,7 @@ import { applySkin } from './skins.js';
 import { displayCompetitionName } from './cards/shared-competition.js';
 
 console.info(
-  '%c SOCCER-LIVE-HUB %c v1.2.0-google-bracket Loaded successfully ',
+  '%c SOCCER-LIVE-HUB %c v1.3.0-google-bracket Loaded successfully ',
   'background: #0284c7; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;',
   'color: #0284c7; font-weight: bold;'
 );
@@ -1297,7 +1297,7 @@ class SoccerLiveCard extends HTMLElement {
       this.innerHTML = '';
       const wrapper = document.createElement('ha-card');
       wrapper.className = 'soccer-live-hub-wrapper';
-      wrapper.style.cssText = 'border-radius: 20px; overflow: hidden; padding: 0;';
+      wrapper.style.cssText = 'border-radius: 20px; overflow: clip; padding: 0;';
       this._applyWrapperTheme(wrapper);
 
       this._updateHeader(wrapper);
@@ -1330,7 +1330,7 @@ class SoccerLiveCard extends HTMLElement {
       this.innerHTML = '';
       const wrapper = document.createElement('ha-card');
       wrapper.className = 'soccer-live-hub-wrapper';
-      wrapper.style.cssText = 'border-radius: 20px; overflow: hidden; padding: 0; border-top: 4px solid #0284c7;';
+      wrapper.style.cssText = 'border-radius: 20px; overflow: clip; padding: 0; border-top: 4px solid #0284c7;';
       this._applyWrapperTheme(wrapper);
 
       this._updateHeader(wrapper);
