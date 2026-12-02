@@ -1053,6 +1053,9 @@ class SoccerLiveCard extends HTMLElement {
     if (Array.isArray(this._config?.modules)) {
       return this._config.modules.filter(Boolean);
     }
+    if (this._config?.card_type) {
+      return [{ id: 'legacy_card', ...this._config, type: this._config.card_type }];
+    }
     return [];
   }
 
@@ -1691,10 +1694,10 @@ if (!customElements.get('soccer-live-hub')) {
   customElements.define('soccer-live-hub', SoccerLiveCard);
 }
 if (!customElements.get('soccer-live-card')) {
-  customElements.define('soccer-live-card', SoccerLiveCard);
+  customElements.define('soccer-live-card', class extends SoccerLiveCard {});
 }
 if (!customElements.get('soccer-live-card-editor')) {
-  customElements.define('soccer-live-card-editor', SoccerLiveCardEditor);
+  customElements.define('soccer-live-card-editor', class extends SoccerLiveCardEditor {});
 }
 
 window.customCards = window.customCards || [];
