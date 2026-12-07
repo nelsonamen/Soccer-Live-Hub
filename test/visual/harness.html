@@ -62,15 +62,36 @@
       rounds: [
         {
           name: "Quadro eliminatório",
-          ties: Array.from({ length: 14 }, (_, i) => ({
-            team_a: { name: i === 12 ? "Feyenoord" : "Team A" + i, abbrev: i === 12 ? "FEY" : "TA" + i },
-            team_b: { name: "Team B" + i, abbrev: "TB" + i },
-            leg1: { state: "post", home_team: i === 12 ? "Feyenoord" : "Team A" + i, away_team: "Team B" + i, home_score: 2, away_score: 1, date_iso: "2026-03-04T20:00:00Z" },
-            leg2: { state: "post", home_team: "Team B" + i, away_team: i === 12 ? "Feyenoord" : "Team A" + i, home_score: 1, away_score: 2, date_iso: "2026-03-11T20:00:00Z" },
-            aggregate: "4 - 2",
-            winner_team: i === 12 ? "Feyenoord" : "Team A" + i,
-            completed: true,
-          })),
+          ties: (() => {
+            const pairs = [
+              ["Feyenoord", "FEY", "Team B0", "TB0"],
+              ["Team A1", "TA1", "Team B1", "TB1"],
+              ["Team A2", "TA2", "Team B2", "TB2"],
+              ["Team A3", "TA3", "Team B3", "TB3"],
+              ["Team A4", "TA4", "Team B4", "TB4"],
+              ["Team A5", "TA5", "Team B5", "TB5"],
+              ["Rayo Vallecano", "RAY", "Team B6", "TB6"],
+              ["Team A7", "TA7", "Team B7", "TB7"],
+              ["Feyenoord", "FEY", "Team A1", "TA1"],
+              ["Team A2", "TA2", "Team A3", "TA3"],
+              ["Team A4", "TA4", "Team A5", "TA5"],
+              ["Rayo Vallecano", "RAY", "Team A7", "TA7"],
+              ["Feyenoord", "FEY", "Team A2", "TA2"],
+              ["Team A4", "TA4", "Rayo Vallecano", "RAY"],
+            ];
+            return pairs.map(([aName, aAbbr, bName, bAbbr], i) => {
+              const winner = i === 13 ? bName : aName;
+              return {
+                team_a: { name: aName, abbrev: aAbbr },
+                team_b: { name: bName, abbrev: bAbbr },
+                leg1: { state: "post", home_team: aName, away_team: bName, home_score: 2, away_score: 1, date_iso: "2026-03-04T20:00:00Z" },
+                leg2: { state: "post", home_team: bName, away_team: aName, home_score: 1, away_score: winner === aName ? 2 : 0, date_iso: "2026-03-11T20:00:00Z" },
+                aggregate: "4 - 2",
+                winner_team: winner,
+                completed: true,
+              };
+            });
+          })(),
         },
         {
           name: "Final",
@@ -78,7 +99,7 @@
           ties: [{
             team_a: { name: "Feyenoord", abbrev: "FEY" },
             team_b: { name: "Rayo Vallecano", abbrev: "RAY" },
-            single: { state: "pre", home_team: "Feyenoord", away_team: "Rayo Vallecano", date_iso: "2026-05-30T20:00:00Z" },
+            single: { state: "pre", home_team: "Feyenoord", away_team: "Rayo Vallecano", home_score: 0, away_score: 0, date_iso: "2026-05-30T20:00:00Z" },
             tied: true,
             completed: false,
           }],

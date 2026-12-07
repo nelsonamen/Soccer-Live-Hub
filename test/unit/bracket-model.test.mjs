@@ -5,7 +5,9 @@ import {
   formatBracketRoundLabel,
   getBracketRoundRank,
   normalizeBracketRounds,
+  alignBracketRounds,
   sortBracketRounds,
+  shouldConnectRounds,
   classifyTieState,
 } from '../../src/cards/Bracket/bracket-model.js';
 import { t } from '../../src/i18n.js';
@@ -112,4 +114,120 @@ test('classifyTieState avoids dashes and tied-aggregate badge on unplayed finals
   assert.equal(tiedTwoLeg.isTwoLegs, true);
   assert.equal(tiedTwoLeg.isLive, true);
   assert.equal(tiedTwoLeg.showTiedAgg, true);
+
+  // Two-leg unplayed pre-match payload with backend-zeroed scores and tied: true
+  const preZeroTwoLeg = classifyTieState(
+    {
+      leg1: { state: 'pre', home_score: 0, away_score: 0 },
+      leg2: { state: 'pre', home_score: 0, away_score: 0 },
+      tied: true,
+    },
+    null,
+    null,
+    null,
+    null
+  );
+  assert.equal(preZeroTwoLeg.anyPlayed, false);
+  assert.equal(preZeroTwoLeg.showTiedAgg, false);
+
+  // Single-leg tie with tied: true must never show "tied on aggregate"
+  const singleTied = classifyTieState(
+    { single: { state: 'post', home_score: 1, away_score: 1 }, tied: true },
+    1,
+    1
+  );
+  assert.equal(singleTied.isTwoLegs, false);
+  assert.equal(singleTied.showTiedAgg, false);
+});
+
+test('alignBracketRounds orders previous rounds backwards to match next round slots', () => {
+  const mkTie = (home, away, winner = '') => ({
+    team_a: { name: home, abbrev: home },
+    team_b: { name: away, abbrev: away },
+    winner_team: winner,
+    leg1: { state: 'post', home_team: home, away_team: away },
+  });
+
+  // Deliberately scrambled chronological R16 order relative to QF & SF
+  const rounds = [
+    {
+      name: 'Round of 16',
+      ties: [
+        mkTie('GAL', 'LIV', 'LIV'),
+        mkTie('ATA', 'MUN', 'MUN'),
+        mkTie('ATM', 'TOT', 'ATM'),
+        mkTie('NEW', 'BAR', 'BAR'),
+        mkTie('B04', 'ARS', 'ARS'),
+        mkTie('BODO', 'SCP', 'SCP'),
+        mkTie('PSG', 'CHE', 'PSG'),
+        mkTie('RMA', 'MCI', 'RMA'),
+      ],
+    },
+    {
+      name: 'Quarterfinals',
+      ties: [
+        mkTie('RMA', 'MUN', 'MUN'),
+        mkTie('SCP', 'ARS', 'ARS'),
+        mkTie('BAR', 'ATM', 'ATM'),
+        mkTie('PSG', 'LIV', 'PSG'),
+      ],
+    },
+    {
+      name: 'Semifinals',
+      ties: [
+        mkTie('PSG', 'MUN', 'PSG'),
+        mkTie('ATM', 'ARS', 'ARS'),
+      ],
+    },
+    {
+      name: 'Final',
+      ties: [mkTie('PSG', 'ARS')],
+    },
+  ];
+
+  const aligned = alignBracketRounds(rounds);
+  assert.deepEqual(
+    aligned[2].ties.map(t => `${t.team_a.name}-${t.team_b.name}`),
+    ['PSG-MUN', 'ATM-ARS']
+  );
+  assert.deepEqual(
+    aligned[1].ties.map(t => `${t.team_a.name}-${t.team_b.name}`),
+    ['PSG-LIV', 'RMA-MUN', 'BAR-ATM', 'SCP-ARS']
+  );
+  assert.deepEqual(
+    aligned[0].ties.map(t => `${t.team_a.name}-${t.team_b.name}`),
+    ['PSG-CHE', 'GAL-LIV', 'RMA-MCI', 'ATA-MUN', 'NEW-BAR', 'ATM-TOT', 'BODO-SCP', 'B04-ARS']
+  );
+  assert.equal(shouldConnectRounds(aligned[0], aligned[1]), true);
+  assert.equal(shouldConnectRounds(aligned[1], aligned[2]), true);
+});
+
+test('Nations League disjoint C/D play-outs are not mislabeled Semifinals and do not draw connectors', () => {
+  const nlTies16 = Array.from({ length: 16 }, (_, i) => ({
+    team_a: { name: `T${i * 2}`, abbrev: `T${i * 2}` },
+    team_b: { name: `T${i * 2 + 1}`, abbrev: `T${i * 2 + 1}` },
+    season_info: '1/16-finals',
+  }));
+  const playoutTies = [
+    {
+      team_a: { name: 'GIB', abbrev: 'GIB' },
+      team_b: { name: 'LVA', abbrev: 'LVA' },
+      leg1: { state: 'pre', season_info: 'Semifinals' },
+    },
+    {
+      team_a: { name: 'MLT', abbrev: 'MLT' },
+      team_b: { name: 'LUX', abbrev: 'LUX' },
+      leg1: { state: 'pre', season_info: 'Semifinals' },
+    },
+  ];
+
+  const sorted = sortBracketRounds([
+    { name: '1/16-finals', ties: nlTies16 },
+    { name: 'Semifinals', ties: playoutTies },
+  ]);
+
+  assert.equal(sorted.length, 2);
+  assert.ok(sorted.every(r => formatBracketRoundLabel(r, pt) !== 'Meias-finais'));
+  assert.ok(sorted.every(r => formatBracketRoundLabel(r, en) !== 'Semifinals'));
+  assert.equal(shouldConnectRounds(sorted[0], sorted[1]), false);
 });

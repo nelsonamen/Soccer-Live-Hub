@@ -132,16 +132,6 @@ class SoccerLiveBracketEditor extends LitElement {
             <option value="tree" ?selected=${this._config.style === 'tree'}>${this._t('editor.style_tree')}</option>
           </select>
         </div>
-        ${!this._config._hide_skin_controls ? html`
-          <div class="option">
-            <label>${this._t('editor.hide_header')}</label>
-            <ha-switch
-              .checked=${this._config.hide_header === true}
-              data-config-value="hide_header"
-              @change=${this._switchChanged}
-            ></ha-switch>
-          </div>
-        ` : ''}
         <div class="option">
           <label>${this._t('editor.bracket_show_next_match')}</label>
           <ha-switch

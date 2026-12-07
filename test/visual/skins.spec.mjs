@@ -166,6 +166,8 @@ test('Bracket Google UI: permanently open rounds, sticky nav, dynamic height, Fi
       hubText: hub.textContent,
       navTabs,
       chevrons,
+      innerHeaders: bracket.shadowRoot.querySelectorAll('.card-header').length,
+      pastRoundCols: bracket.shadowRoot.querySelectorAll('.past-round').length,
       heightR16: Math.round(container.getBoundingClientRect().height),
       finalText: bracket.shadowRoot.getElementById('round-col-3')?.textContent.replace(/\s+/g, ' ').trim() || '',
       finalDashes: bracket.shadowRoot.getElementById('round-col-3')?.querySelectorAll('.leg').length || 0,
@@ -173,6 +175,8 @@ test('Bracket Google UI: permanently open rounds, sticky nav, dynamic height, Fi
   });
 
   expect(initial.chevrons).toBe(0);
+  expect(initial.innerHeaders).toBe(0);
+  expect(initial.pastRoundCols).toBe(0);
   expect(initial.navTabs).toEqual(['Oitavos de final', 'Quartos de final', 'Meias-finais', 'Final']);
   expect(initial.finalDashes).toBe(0);
   expect(initial.finalText).not.toContain('Empate no agregado');
@@ -213,5 +217,163 @@ test('Bracket Google UI: permanently open rounds, sticky nav, dynamic height, Fi
   await expect(groupsTab).toContainText('Classificação');
   await groupsTab.click();
   await expect(page.locator('soccer-live-bracket >> .group-title')).toContainText('Fase de Liga');
+  expect(errors).toEqual([]);
+});
+
+test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avoids fake Nations League Semifinals', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 760 });
+  const errors = await open(page, { mode: 'hub', appearance: 'ha', ha_theme: '1', lang: 'pt' });
+
+  const uclCheck = await page.evaluate(async () => {
+    const el = document.createElement('soccer-live-bracket');
+    const mkTie = (h, a, w, ha, aa) => ({
+      team_a: { name: h, abbrev: ha },
+      team_b: { name: a, abbrev: aa },
+      leg1: { state: 'post', home_team: h, away_team: a, home_score: 1, away_score: 0 },
+      leg2: { state: 'post', home_team: a, away_team: h, home_score: 0, away_score: w === h ? 2 : 3 },
+      winner_team: w,
+      completed: true,
+    });
+    el.setConfig({ entity: 'sensor.test_ucl_align', show_my_next: true, my_team: 'Portugal' });
+    el.hass = {
+      language: 'pt',
+      states: {
+        'sensor.test_ucl_align': {
+          state: 'ok',
+          attributes: {
+            competition_name: 'Liga dos Campeões',
+            rounds: [
+              {
+                name: 'Oitavos de final',
+                ties: [
+                  mkTie('Galatasaray', 'Liverpool', 'Liverpool', 'GAL', 'LIV'),
+                  mkTie('Atalanta', 'Bayern', 'Bayern', 'ATA', 'MUN'),
+                  mkTie('Atletico Madrid', 'Tottenham', 'Atletico Madrid', 'ATM', 'TOT'),
+                  mkTie('Newcastle', 'Barcelona', 'Barcelona', 'NEW', 'BAR'),
+                  mkTie('Leverkusen', 'Arsenal', 'Arsenal', 'B04', 'ARS'),
+                  mkTie('Bodo/Glimt', 'Sporting', 'Sporting', 'BODO', 'SCP'),
+                  mkTie('Paris Saint-Germain', 'Chelsea', 'Paris Saint-Germain', 'PSG', 'CHE'),
+                  mkTie('Real Madrid', 'Man City', 'Real Madrid', 'RMA', 'MCI'),
+                ],
+              },
+              {
+                name: 'Quartos de final',
+                ties: [
+                  mkTie('Real Madrid', 'Bayern', 'Bayern', 'RMA', 'MUN'),
+                  mkTie('Sporting', 'Arsenal', 'Arsenal', 'SCP', 'ARS'),
+                  mkTie('Barcelona', 'Atletico Madrid', 'Atletico Madrid', 'BAR', 'ATM'),
+                  mkTie('Paris Saint-Germain', 'Liverpool', 'Paris Saint-Germain', 'PSG', 'LIV'),
+                ],
+              },
+              {
+                name: 'Meias-finais',
+                ties: [
+                  mkTie('Paris Saint-Germain', 'Bayern', 'Paris Saint-Germain', 'PSG', 'MUN'),
+                  mkTie('Atletico Madrid', 'Arsenal', 'Arsenal', 'ATM', 'ARS'),
+                ],
+              },
+              {
+                name: 'Final',
+                ties: [{
+                  team_a: { name: 'Paris Saint-Germain', abbrev: 'PSG' },
+                  team_b: { name: 'Arsenal', abbrev: 'ARS' },
+                  single: { state: 'pre', home_team: 'Paris Saint-Germain', away_team: 'Arsenal', home_score: 0, away_score: 0 },
+                }],
+              },
+            ],
+          },
+        },
+      },
+    };
+    document.body.appendChild(el);
+    await new Promise(r => setTimeout(r, 150));
+    const root = el.shadowRoot;
+    const colText = id => [...(root.getElementById(id)?.querySelectorAll('.tie') || [])]
+      .map(c => [...c.querySelectorAll('.tname')].map(n => n.textContent.trim()).join('-'));
+    const headers = root.querySelectorAll('.card-header').length;
+    el.remove();
+    return { col0: colText('round-col-0'), col1: colText('round-col-1'), headers };
+  });
+
+  expect(uclCheck.headers).toBe(0);
+  expect(uclCheck.col1).toEqual(['PSG-LIV', 'RMA-MUN', 'BAR-ATM', 'SCP-ARS']);
+  expect(uclCheck.col0).toEqual([
+    'PSG-CHE', 'GAL-LIV',
+    'RMA-MCI', 'ATA-MUN',
+    'NEW-BAR', 'ATM-TOT',
+    'BODO-SCP', 'B04-ARS',
+  ]);
+
+  const nlCheck = await page.evaluate(async () => {
+    const el = document.createElement('soccer-live-bracket');
+    const futureIso = new Date(Date.now() + 3 * 86400000).toISOString();
+    el.setConfig({ entity: 'sensor.test_nl_bracket', show_next_match: true, my_team: 'Portugal' });
+    el.hass = {
+      language: 'pt',
+      states: {
+        'sensor.test_nl_bracket': {
+          state: 'ok',
+          attributes: {
+            competition_name: 'UEFA Nations League',
+            matches: [
+              {
+                home_team: 'Netherlands',
+                away_team: 'Portugal',
+                state: 'pre',
+                venue: 'N/A',
+                date_iso: futureIso,
+                season_info: 'Quarterfinals',
+              },
+            ],
+            rounds: [
+              {
+                name: '16 avos-de-final',
+                ties: Array.from({ length: 16 }, (_, i) => ({
+                  team_a: { name: i === 0 ? 'Portugal' : `TeamA${i}`, abbrev: i === 0 ? 'POR' : `A${i}` },
+                  team_b: { name: `TeamB${i}`, abbrev: `B${i}` },
+                  leg1: { state: 'pre', home_team: i === 0 ? 'Portugal' : `TeamA${i}`, away_team: `TeamB${i}`, home_score: 0, away_score: 0, date_iso: futureIso },
+                  leg2: { state: 'pre', home_team: `TeamB${i}`, away_team: i === 0 ? 'Portugal' : `TeamA${i}`, home_score: 0, away_score: 0, date_iso: futureIso },
+                  tied: true,
+                })),
+              },
+              {
+                name: 'Semifinals',
+                ties: [
+                  {
+                    team_a: { name: 'Gibraltar', abbrev: 'GIB' },
+                    team_b: { name: 'Latvia', abbrev: 'LVA' },
+                    leg1: { state: 'pre', home_team: 'Gibraltar', away_team: 'Latvia', home_score: 0, away_score: 0 },
+                    leg2: { state: 'pre', home_team: 'Latvia', away_team: 'Gibraltar', home_score: 0, away_score: 0 },
+                    tied: true,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    };
+    document.body.appendChild(el);
+    await new Promise(r => setTimeout(r, 150));
+    const root = el.shadowRoot;
+    const tabs = [...root.querySelectorAll('.round-nav-tab')].map(n => n.textContent.trim());
+    const legValues = [...root.querySelectorAll('.leg')].map(n => n.textContent.trim());
+    const connectorPaths = root.querySelectorAll('.connector-svg path').length;
+    const bodyText = root.textContent.replace(/\s+/g, ' ');
+    const bannerEl = root.querySelector('.my-next-banner');
+    const bannerText = bannerEl?.textContent.replace(/\s+/g, ' ') || '';
+    const venuePills = root.querySelectorAll('.mnb-venue').length;
+    el.remove();
+    return { tabs, legValues, connectorPaths, bodyText, hasBanner: Boolean(bannerEl), bannerText, venuePills };
+  });
+
+  expect(nlCheck.tabs.some(t => /Meias-finais/i.test(t))).toBe(false);
+  expect(nlCheck.legValues.length).toBeGreaterThan(0);
+  expect(nlCheck.legValues.every(v => v === '-')).toBe(true);
+  expect(nlCheck.connectorPaths).toBe(0);
+  expect(nlCheck.bodyText).not.toContain('Empate no agregado');
+  expect(nlCheck.hasBanner).toBe(true);
+  expect(nlCheck.venuePills).toBe(0);
+  expect(nlCheck.bannerText).not.toContain('N/A');
   expect(errors).toEqual([]);
 });

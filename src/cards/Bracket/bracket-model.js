@@ -1,6 +1,6 @@
 /**
  * Pure model helpers for Tournament / Bracket round parsing, sorting,
- * partitioning, and tie state classification.
+ * partitioning, team-progression tree alignment, and tie state classification.
  */
 
 const ROUND_SLUG_TABLE = {
@@ -39,6 +39,8 @@ const ROUND_SLUG_TABLE = {
   'knockout-round-play-offs': { key: 'round.knockout_playoffs', rank: 25 },
   'knockout-play-offs': { key: 'round.knockout_playoffs', rank: 25 },
   'knockout-round': { key: 'round.knockout_playoffs', rank: 25 },
+  'relegation-playoffs': { key: 'round.knockout_playoffs', rank: 25 },
+  'promotion-relegation': { key: 'round.knockout_playoffs', rank: 25 },
   'play-offs': { key: 'round.knockout_playoffs', rank: 25 },
   playoffs: { key: 'round.knockout_playoffs', rank: 25 },
   preliminary: { key: 'round.preliminary', rank: 1 },
@@ -58,9 +60,10 @@ const GENERIC_BRACKET_SLUGS = new Set([
   'quadro',
   'quadro-eliminatorio',
   'eliminatorias',
+  'knockout',
 ]);
 
-const SENTINEL_VALUES = new Set(['', 'unknown', 'n/a', 'none', 'null']);
+const SENTINEL_VALUES = new Set(['', 'unknown', 'n/a', 'none', 'null', 'tbd', 'a def.', 'n.t.b.']);
 
 function normalizeSlug(raw) {
   return String(raw || '')
@@ -112,6 +115,26 @@ export function resolveRoundInfo(rawName) {
   return { key: null, vars: null, rank: null, isGeneric: false, fallback: titleCaseFallback };
 }
 
+function getTiePhase(t) {
+  const candidates = [
+    t?.season_info,
+    t?.match_phase,
+    t?.round,
+    t?.phase,
+    t?.leg1?.season_info,
+    t?.leg2?.season_info,
+    t?.single?.season_info,
+    t?.leg1?.match_phase,
+    t?.single?.match_phase,
+  ];
+  for (const val of candidates) {
+    if (val && !SENTINEL_VALUES.has(String(val).trim().toLowerCase())) {
+      return val;
+    }
+  }
+  return null;
+}
+
 /** Format a localized phase label from a round object, falling back safely to tie metadata and size. */
 export function formatBracketRoundLabel(round, translateFn) {
   const rawName = typeof round === 'string' ? round : (round?.name || '');
@@ -121,14 +144,13 @@ export function formatBracketRoundLabel(round, translateFn) {
   }
 
   const ties = Array.isArray(round?.ties) ? round.ties : [];
-  const firstWithInfo = ties.find(t => (
-    (t?.season_info && !SENTINEL_VALUES.has(String(t.season_info).toLowerCase())) ||
-    (t?.match_phase && !SENTINEL_VALUES.has(String(t.match_phase).toLowerCase()))
-  ));
-  if (firstWithInfo) {
-    const meta = resolveRoundInfo(firstWithInfo.season_info || firstWithInfo.match_phase);
-    if (!meta.isGeneric && (meta.key || meta.fallback)) {
-      return meta.key ? translateFn(meta.key, meta.vars) : meta.fallback;
+  for (const t of ties) {
+    const phase = getTiePhase(t);
+    if (phase) {
+      const meta = resolveRoundInfo(phase);
+      if (!meta.isGeneric && (meta.key || meta.fallback)) {
+        return meta.key ? translateFn(meta.key, meta.vars) : meta.fallback;
+      }
     }
   }
 
@@ -156,6 +178,69 @@ export function getBracketRoundRank(round) {
     return 15;
   }
   return 50;
+}
+
+function normalizeTeamKey(raw) {
+  const s = String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!s || SENTINEL_VALUES.has(s)) return '';
+  return s;
+}
+
+function teamKeysFor(teamObj) {
+  const keys = [];
+  const nameKey = normalizeTeamKey(teamObj?.name);
+  const abbrevKey = normalizeTeamKey(teamObj?.abbrev);
+  if (nameKey) keys.push(nameKey);
+  if (abbrevKey && abbrevKey.length >= 2 && abbrevKey !== nameKey) keys.push(abbrevKey);
+  return keys;
+}
+
+function collectRoundTeamKeys(ties) {
+  const set = new Set();
+  for (const t of ties || []) {
+    for (const k of teamKeysFor(t?.team_a)) set.add(k);
+    for (const k of teamKeysFor(t?.team_b)) set.add(k);
+    const wk = normalizeTeamKey(t?.winner_team);
+    if (wk) set.add(wk);
+  }
+  return set;
+}
+
+function roundsShareTeams(tiesA, tiesB) {
+  if (!tiesA?.length || !tiesB?.length) return false;
+  const setA = collectRoundTeamKeys(tiesA);
+  const setB = collectRoundTeamKeys(tiesB);
+  for (const k of setB) {
+    if (setA.has(k)) return true;
+  }
+  return false;
+}
+
+function findMatchingTieIndex(ties, used, targetTeamObj) {
+  const targetKeys = teamKeysFor(targetTeamObj);
+  if (!targetKeys.length) return -1;
+
+  // Prefer tie where targetTeam is explicitly the winner, then either participant.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < ties.length; i++) {
+      if (used.has(i)) continue;
+      const t = ties[i];
+      if (pass === 0) {
+        const wk = normalizeTeamKey(t?.winner_team);
+        if (wk && targetKeys.includes(wk)) return i;
+      } else {
+        const keys = [...teamKeysFor(t?.team_a), ...teamKeysFor(t?.team_b)];
+        if (keys.some(k => targetKeys.includes(k))) return i;
+      }
+    }
+  }
+  return -1;
 }
 
 const PARTITION_SCHEMES = {
@@ -198,7 +283,20 @@ const PARTITION_SCHEMES = {
   ],
 };
 
-/** Split monolithic bracket rounds by tie phase metadata or standard knockout slice counts. */
+function partitionSchemeHasProgression(ties, scheme) {
+  for (let i = 1; i < scheme.length; i++) {
+    const prevTies = ties.slice(scheme[i - 1][1], scheme[i - 1][2]);
+    const nextTies = ties.slice(scheme[i][1], scheme[i][2]);
+    if (!roundsShareTeams(prevTies, nextTies)) {
+      // Allow slices whose teams are still completely TBD/unpopulated
+      const nextHasTeams = collectRoundTeamKeys(nextTies).size > 0;
+      if (nextHasTeams) return false;
+    }
+  }
+  return true;
+}
+
+/** Split monolithic bracket rounds by tie phase metadata or validated knockout slice counts. */
 export function normalizeBracketRounds(rawRounds) {
   if (!Array.isArray(rawRounds) || rawRounds.length === 0) return [];
 
@@ -211,19 +309,15 @@ export function normalizeBracketRounds(rawRounds) {
     }
 
     const byPhase = new Map();
-    let distinctCount = 0;
-    const seen = new Set();
+    const seenPhases = new Set();
     for (const t of ties) {
-      const p = t.season_info || t.match_phase || t.round || t.phase;
-      if (p && !SENTINEL_VALUES.has(String(p).trim().toLowerCase()) && !seen.has(p)) {
-        seen.add(p);
-        distinctCount++;
-      }
+      const p = getTiePhase(t);
+      if (p) seenPhases.add(p);
     }
 
-    if (distinctCount > 1) {
+    if (seenPhases.size > 1) {
       for (const t of ties) {
-        const key = t.season_info || t.match_phase || t.round || t.phase || round.name;
+        const key = getTiePhase(t) || round.name;
         if (!byPhase.has(key)) byPhase.set(key, []);
         byPhase.get(key).push(t);
       }
@@ -234,7 +328,7 @@ export function normalizeBracketRounds(rawRounds) {
     }
 
     const scheme = PARTITION_SCHEMES[ties.length];
-    if (scheme) {
+    if (scheme && partitionSchemeHasProgression(ties, scheme)) {
       for (const [name, start, end] of scheme) {
         normalized.push({ ...round, name, size: end - start, ties: ties.slice(start, end) });
       }
@@ -245,14 +339,129 @@ export function normalizeBracketRounds(rawRounds) {
   return normalized;
 }
 
-/** Normalize and chronologically sort tournament rounds from earliest stage to Final. */
-export function sortBracketRounds(rawRounds) {
-  return [...normalizeBracketRounds(rawRounds)].sort(
-    (a, b) => getBracketRoundRank(a) - getBracketRoundRank(b)
-  );
+/**
+ * Reorder feeder round ties backwards from Final -> Semis -> Quarters -> R16 -> Play-offs
+ * so SVG bracket connectors visually link actual advancing winners to their next match.
+ */
+export function alignBracketRounds(rounds) {
+  if (!Array.isArray(rounds) || rounds.length <= 1) return rounds || [];
+  const aligned = rounds.map(r => ({ ...r, ties: Array.isArray(r?.ties) ? [...r.ties] : [] }));
+
+  for (let r = aligned.length - 1; r >= 1; r--) {
+    const nextTies = aligned[r].ties;
+    const prevTies = aligned[r - 1].ties;
+    if (!nextTies.length || !prevTies.length) continue;
+    if (!roundsShareTeams(prevTies, nextTies)) continue;
+
+    if (prevTies.length === nextTies.length * 2) {
+      const used = new Set();
+      const slots = new Array(prevTies.length).fill(null);
+
+      for (let j = 0; j < nextTies.length; j++) {
+        const nt = nextTies[j];
+        const idxA = findMatchingTieIndex(prevTies, used, nt?.team_a);
+        if (idxA !== -1) {
+          used.add(idxA);
+          slots[2 * j] = prevTies[idxA];
+        }
+        const idxB = findMatchingTieIndex(prevTies, used, nt?.team_b);
+        if (idxB !== -1) {
+          used.add(idxB);
+          slots[2 * j + 1] = prevTies[idxB];
+        }
+      }
+
+      let fallbackCursor = 0;
+      for (let k = 0; k < slots.length; k++) {
+        if (!slots[k]) {
+          while (used.has(fallbackCursor)) fallbackCursor++;
+          if (fallbackCursor < prevTies.length) {
+            used.add(fallbackCursor);
+            slots[k] = prevTies[fallbackCursor];
+          }
+        }
+      }
+      aligned[r - 1].ties = slots.filter(Boolean);
+    } else if (prevTies.length === nextTies.length) {
+      const used = new Set();
+      const slots = new Array(prevTies.length).fill(null);
+
+      for (let j = 0; j < nextTies.length; j++) {
+        const nt = nextTies[j];
+        let idx = findMatchingTieIndex(prevTies, used, nt?.team_a);
+        if (idx === -1) idx = findMatchingTieIndex(prevTies, used, nt?.team_b);
+        if (idx !== -1) {
+          used.add(idx);
+          slots[j] = prevTies[idx];
+        }
+      }
+
+      let fallbackCursor = 0;
+      for (let k = 0; k < slots.length; k++) {
+        if (!slots[k]) {
+          while (used.has(fallbackCursor)) fallbackCursor++;
+          if (fallbackCursor < prevTies.length) {
+            used.add(fallbackCursor);
+            slots[k] = prevTies[fallbackCursor];
+          }
+        }
+      }
+      aligned[r - 1].ties = slots.filter(Boolean);
+    }
+  }
+
+  return aligned;
 }
 
-/** Classify play/display state for a tie card so pending fixtures stay clutter-free. */
+/**
+ * Fix false "Semifinals" labels when a disjoint 1-2 tie play-out (e.g. Nations League
+ * C/D play-offs) sits alongside a large preliminary/play-off round without progression.
+ */
+function relabelDisjointPlayoffRounds(sortedRounds) {
+  if (sortedRounds.length < 2) return sortedRounds;
+  const hasFinal = sortedRounds.some(r => resolveRoundInfo(r?.name).key === 'round.final');
+  return sortedRounds.map((round, idx) => {
+    const info = resolveRoundInfo(round?.name);
+    const ties = round?.ties || [];
+    if (info.key !== 'round.semifinals' || hasFinal || idx === 0) return round;
+
+    const prevTies = sortedRounds[idx - 1]?.ties || [];
+    const prevLargeAndDisjoint = prevTies.length >= 6 && !roundsShareTeams(prevTies, ties);
+    if (!prevLargeAndDisjoint) return round;
+
+    const firstMeta = ties.map(getTiePhase).find(Boolean);
+    const metaInfo = firstMeta ? resolveRoundInfo(firstMeta) : null;
+    if (metaInfo && metaInfo.key && metaInfo.key !== 'round.semifinals') {
+      return { ...round, name: firstMeta };
+    }
+    return { ...round, name: 'Knockout Playoffs' };
+  });
+}
+
+/** Normalize, chronologically sort, and progression-align tournament rounds. */
+export function sortBracketRounds(rawRounds) {
+  const sorted = [...normalizeBracketRounds(rawRounds)].sort(
+    (a, b) => getBracketRoundRank(a) - getBracketRoundRank(b)
+  );
+  const relabeled = relabelDisjointPlayoffRounds(sorted).sort(
+    (a, b) => getBracketRoundRank(a) - getBracketRoundRank(b)
+  );
+  return alignBracketRounds(relabeled);
+}
+
+/** Determine if two rounds actually form a 2-to-1 tournament bracket progression step. */
+export function shouldConnectRounds(currRound, nextRound) {
+  if (!currRound || !nextRound) return false;
+  const currTies = currRound.ties || [];
+  const nextTies = nextRound.ties || [];
+  if (currTies.length !== nextTies.length * 2 || nextTies.length <= 0) return false;
+
+  const nextHasTeams = collectRoundTeamKeys(nextTies).size > 0;
+  if (!nextHasTeams) return true;
+  return roundsShareTeams(currTies, nextTies);
+}
+
+/** Classify play/display state for a tie card so unplayed fixtures never render fake 0-0 / tied badges. */
 export function classifyTieState(tie, aSingle = null, bSingle = null, aL1 = null, aL2 = null) {
   const leg1 = tie?.leg1;
   const leg2 = tie?.leg2;
@@ -261,17 +470,23 @@ export function classifyTieState(tie, aSingle = null, bSingle = null, aL1 = null
   const isLive = Boolean(leg1?.state === 'in' || leg2?.state === 'in' || single?.state === 'in');
   const isPending = !leg1 && !leg2 && !single;
   const hasMatchStarted = (m) => Boolean(m && m.state && m.state !== 'pre');
+  const legPlayedScore = (leg, s) => s !== null && leg?.state !== 'pre';
+
   const anyPlayed = Boolean(
     hasMatchStarted(leg1) ||
     hasMatchStarted(leg2) ||
     hasMatchStarted(single) ||
-    aSingle !== null || bSingle !== null || aL1 !== null || aL2 !== null || tie?.completed
+    legPlayedScore(single, aSingle) ||
+    legPlayedScore(single, bSingle) ||
+    legPlayedScore(leg1, aL1) ||
+    legPlayedScore(leg2, aL2) ||
+    tie?.completed
   );
   const isTwoLegs = Boolean(!single && (leg1 || leg2 || (aL1 !== null && aL2 !== null)));
   const showScoreBoxes = isTwoLegs || Boolean(
     single && (anyPlayed || isLive || aSingle !== null || bSingle !== null)
   );
-  const showTiedAgg = Boolean(!tie?.aggregate && tie?.tied && !isPending && anyPlayed);
+  const showTiedAgg = Boolean(isTwoLegs && !tie?.aggregate && tie?.tied && !isPending && anyPlayed);
 
   return { isLive, isPending, isTwoLegs, anyPlayed, showScoreBoxes, showTiedAgg };
 }

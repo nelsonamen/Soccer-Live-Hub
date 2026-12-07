@@ -1,9 +1,7 @@
 import { LitElement, html, svg, css, nothing } from "lit";
 import { t, resolveLang, parseMatchDate } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
-import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from '../shared-header.js';
 import { soccerCardShellStyles } from "../card-shell.js";
-import { displayCompetitionName } from '../shared-competition.js';
 import { renderSyncStatusOrEmpty } from '../card-error.js';
 import { scoreText } from '../shared-score.js';
 import { matchTimestamp } from '../shared-match-order.js';
@@ -11,6 +9,7 @@ import {
   resolveRoundInfo,
   formatBracketRoundLabel,
   sortBracketRounds,
+  shouldConnectRounds,
   classifyTieState,
 } from './bracket-model.js';
 
@@ -21,7 +20,6 @@ class SoccerLiveBracketCard extends LitElement {
       _config: {},
       _compact: { type: Boolean },
       _cardStyle: { type: String },
-      _hideHeader: { type: Boolean },
       _treeShowPlayoffs: { type: Boolean },
       _myTeam: { type: String },
       _activeTab: { type: String },
@@ -36,6 +34,7 @@ class SoccerLiveBracketCard extends LitElement {
   disconnectedCallback() {
     super.disconnectedCallback?.();
     clearTimeout(this._scrollLockTimer);
+    clearTimeout(this._heightSyncTimer);
     this._resizeObserver?.disconnect();
     this._resizeObserver = null;
     this._observedContainer = null;
@@ -47,7 +46,6 @@ class SoccerLiveBracketCard extends LitElement {
     const sameStyle = (this._config?.style === 'tree') === (config.style === 'tree');
     this._config = config;
     applySkin(this, config);
-    this._hideHeader = config.hide_header === true;
     this._compact = config.compact === true;
     this._cardStyle = config.style === 'tree' ? 'tree' : 'list';
     this._treeShowPlayoffs = config.tree_show_playoffs === true;
@@ -57,6 +55,7 @@ class SoccerLiveBracketCard extends LitElement {
       this._activeTab = 'bracket';
       this._userSelectedTab = false;
       this._activeRoundIdx = 0;
+      this._lastMeasuredWidth = 0;
       this._collapsedRounds = new Set();
       this._expandedRounds = new Set();
       this._schedFilter = 'auto';
@@ -68,7 +67,9 @@ class SoccerLiveBracketCard extends LitElement {
     if (changedProps.has('_activeTab') && this._activeTab === 'schedule') {
       this._scrollScheduleAfterRender();
     }
-    requestAnimationFrame(() => this._syncBracketLayout());
+    if (changedProps.has('_config') || changedProps.has('hass') || changedProps.has('_compact') || changedProps.has('_cardStyle') || changedProps.has('_activeTab')) {
+      requestAnimationFrame(() => this._syncBracketLayout(true));
+    }
   }
 
   _scrollScheduleAfterRender() {
@@ -236,7 +237,7 @@ class SoccerLiveBracketCard extends LitElement {
             const date = this._matchDate(next);
             return html`<span class="mnb-date">${this._formatDate(date)} · ${this._formatTime(date)}</span>`;
           })() : ''}
-          ${next.venue ? html`<span class="mnb-venue">📍 ${next.venue}</span>` : ''}
+          ${next.venue && next.venue !== 'N/A' && next.venue !== 'Unknown' ? html`<span class="mnb-venue">📍 ${next.venue}</span>` : ''}
         </div>
       </div>
     `;
@@ -364,7 +365,7 @@ class SoccerLiveBracketCard extends LitElement {
   getCardSize() { return 6; }
   static getConfigElement() { return document.createElement("soccer-live-bracket-editor"); }
   static getStubConfig() {
-    return { entity: "sensor.soccer_live_bracket", hide_header: false, compact: false, style: 'list' };
+    return { entity: "sensor.soccer_live_bracket", compact: false, style: 'list' };
   }
 
   _formatScore(s) {
@@ -384,16 +385,22 @@ class SoccerLiveBracketCard extends LitElement {
 
     // Determine scores for team_a and team_b per leg (teams may switch home/away between legs)
     const scoreFor = (leg, team) => {
-      if (!leg || !team || !team.name) return null;
+      if (!leg || !team || !team.name || leg.state === 'pre') return null;
       if (leg.home_team === team.name) return leg.home_score;
       if (leg.away_team === team.name) return leg.away_score;
       return null;
     };
 
     const penFor = (match, team) => {
-      if (!match || !team || !team.name) return null;
-      if (match.home_team === team.name) return match.home_penalty ?? match.home_penalties ?? match.home_penalty_score;
-      if (match.away_team === team.name) return match.away_penalty ?? match.away_penalties ?? match.away_penalty_score;
+      if (!match || !team || !team.name || match.state === 'pre') return null;
+      if (match.home_team === team.name) {
+        return match.home_penalty ?? match.home_penalties ?? match.home_penalty_score ??
+          match.home_shootout ?? match.home_shootout_score ?? match.shootout_home ?? match.penalties_home;
+      }
+      if (match.away_team === team.name) {
+        return match.away_penalty ?? match.away_penalties ?? match.away_penalty_score ??
+          match.away_shootout ?? match.away_shootout_score ?? match.shootout_away ?? match.penalties_away;
+      }
       return null;
     };
 
@@ -494,7 +501,7 @@ class SoccerLiveBracketCard extends LitElement {
   _aggregateFor(tie, team) {
     if (!team || !team.name) return null;
     const scoreFor = (leg, t) => {
-      if (!leg || !t || !t.name) return null;
+      if (!leg || leg.state === 'pre' || !t || !t.name) return null;
       if (leg.home_team === t.name) return leg.home_score;
       if (leg.away_team === t.name) return leg.away_score;
       return null;
@@ -877,13 +884,18 @@ class SoccerLiveBracketCard extends LitElement {
     nav.scrollTo({ left: Math.max(0, navLeft), behavior: 'smooth' });
   }
 
-  _syncBracketLayout() {
+  _syncBracketLayout(updateSpacer = false) {
     const container = this.shadowRoot?.querySelector('.rounds-container');
     if (!container) return;
 
     if (typeof ResizeObserver !== 'undefined' && this._observedContainer !== container) {
       this._resizeObserver?.disconnect();
-      this._resizeObserver = new ResizeObserver(() => this._syncBracketLayout());
+      this._resizeObserver = new ResizeObserver(() => {
+        const w = container.clientWidth;
+        if (Math.abs(w - (this._lastMeasuredWidth || 0)) > 1) {
+          this._syncBracketLayout(true);
+        }
+      });
       this._resizeObserver.observe(container);
       this._observedContainer = container;
     }
@@ -917,26 +929,45 @@ class SoccerLiveBracketCard extends LitElement {
       if (container.style.height !== targetH) container.style.height = targetH;
     }
 
-    const spacer = container.querySelector('.rounds-end-spacer');
-    if (spacer) {
-      spacer.style.flexBasis = '0px';
-      const lastCol = cols[cols.length - 1];
-      const needsScroll = container.scrollWidth > container.clientWidth + 2;
-      const endW = needsScroll && lastCol
-        ? Math.max(0, container.clientWidth - lastCol.offsetWidth - padX)
-        : 0;
-      const basis = `${Math.round(endW)}px`;
-      if (spacer.style.flexBasis !== basis) spacer.style.flexBasis = basis;
+    const clientW = container.clientWidth;
+    if (updateSpacer || Math.abs(clientW - (this._lastMeasuredWidth || 0)) > 1) {
+      this._lastMeasuredWidth = clientW;
+      const spacer = container.querySelector('.rounds-end-spacer');
+      if (spacer) {
+        const prevBasis = parseFloat(spacer.style.flexBasis) || 0;
+        const baseContentWidth = container.scrollWidth - prevBasis;
+        const lastCol = cols[cols.length - 1];
+        const needsScroll = baseContentWidth > clientW + 2;
+        const endW = needsScroll && lastCol
+          ? Math.max(0, clientW - lastCol.offsetWidth - padX)
+          : 0;
+        const basis = `${Math.round(endW)}px`;
+        if (spacer.style.flexBasis !== basis) spacer.style.flexBasis = basis;
+      }
     }
+  }
+
+  _scheduleHeightSync() {
+    clearTimeout(this._heightSyncTimer);
+    this._heightSyncTimer = setTimeout(() => {
+      this._syncBracketLayout(false);
+    }, 140);
+  }
+
+  _onScrollEnd() {
+    this._scrollLockTarget = null;
+    clearTimeout(this._heightSyncTimer);
+    this._syncBracketLayout(false);
   }
 
   _scrollToRound(idx) {
     this._activeRoundIdx = idx;
     this._scrollLockTarget = idx;
     clearTimeout(this._scrollLockTimer);
+    clearTimeout(this._heightSyncTimer);
     this._scrollLockTimer = setTimeout(() => { this._scrollLockTarget = null; }, 550);
     this._syncRoundNavScroll(idx);
-    this._syncBracketLayout();
+    this._syncBracketLayout(false);
     const container = this.shadowRoot?.querySelector('.rounds-container');
     const roundCols = container ? [...container.querySelectorAll('.round')] : [];
     const target = roundCols[idx];
@@ -978,8 +1009,8 @@ class SoccerLiveBracketCard extends LitElement {
     if (this._activeRoundIdx !== closestIdx) {
       this._activeRoundIdx = closestIdx;
       this._syncRoundNavScroll(closestIdx);
-      this._syncBracketLayout();
     }
+    this._scheduleHeightSync();
   }
 
   render() {
@@ -1023,21 +1054,9 @@ class SoccerLiveBracketCard extends LitElement {
       this._activeTab = effectiveTab;
     }
 
-    const lastRound = rounds[rounds.length - 1];
-    const rawBadge = lastRound ? this._localizeRoundName(lastRound) : (stateObj.state !== 'unknown' ? stateObj.state : '');
-    const badgeLabel = (rawBadge && rawBadge !== 'Unknown' && rawBadge !== 'unknown' && rawBadge !== 'N/A') ? rawBadge : '';
-
     return html`
       <ha-card class="${this._compact ? 'compact' : ''} style-${this._cardStyle}">
         <div class="hero-bg"></div>
-        ${!this._hideHeader ? html`
-          ${renderSoccerHeader({
-            logo: stateObj.attributes.league_logo || (stateObj.attributes.league_info || [])[0]?.logo_href || null,
-            title: displayCompetitionName(stateObj.attributes.league_name, resolveLang(this.hass, this._config)) || this._t('card.bracket'),
-            badge: badgeLabel ? renderSoccerBadge(badgeLabel, 'neutral') : null,
-            fallbackIcon: '🏆',
-          })}
-        ` : ''}
 
         ${this._renderMyNextMatch(scheduleMatches)}
 
@@ -1101,13 +1120,13 @@ class SoccerLiveBracketCard extends LitElement {
                     </div>
                   ` : ''}
                   <div class="rounds-container ${this._compact ? 'compact' : ''}"
-                       @scroll=${(e) => this._onRoundsScroll(e)}>
+                       @scroll=${(e) => this._onRoundsScroll(e)}
+                       @scrollend=${() => this._onScrollEnd()}>
                     ${rounds.map((round, idx) => {
                       const nextRound = rounds[idx + 1];
-                      const hasConnector = !this._compact && nextRound && round.ties.length === nextRound.ties.length * 2;
-                      const isPast = !this._compact && idx < activeRound;
+                      const hasConnector = !this._compact && shouldConnectRounds(round, nextRound);
                       return html`
-                      <div id="round-col-${idx}" class="round ${isPast ? 'past-round' : ''}">
+                      <div id="round-col-${idx}" class="round">
                         ${this._compact || rounds.length <= 1 ? html`
                           <div class="round-col-header">
                             <span class="round-col-name">${this._roundLabel(round)}</span>
@@ -1129,7 +1148,7 @@ class SoccerLiveBracketCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerCardShellStyles, soccerHeaderStyles, css`
+    return [skinStyles, soccerCardShellStyles, css`
       :host {
         --cl-accent: #6366f1;
         --cl-accent-2: #ec4899;
@@ -1144,6 +1163,7 @@ class SoccerLiveBracketCard extends LitElement {
       ha-card {
         position: relative;
         overflow: clip;
+        overflow-anchor: none;
         border-radius: 20px;
         padding: 0;
         box-shadow: 0 4px 24px rgba(0,0,0,0.15);
@@ -1230,10 +1250,13 @@ class SoccerLiveBracketCard extends LitElement {
         box-sizing: border-box;
         overflow-x: auto;
         overflow-y: hidden;
-        scroll-snap-type: x mandatory;
+        overflow-anchor: none;
+        overscroll-behavior-x: contain;
+        scroll-snap-type: x proximity;
+        touch-action: pan-x pan-y;
         scrollbar-width: none;
         -webkit-overflow-scrolling: touch;
-        transition: height 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+        transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .rounds-container::-webkit-scrollbar {
         display: none;
@@ -1277,12 +1300,9 @@ class SoccerLiveBracketCard extends LitElement {
         display: flex; flex-direction: column;
         gap: 0;
         justify-content: space-around;
+        justify-content: safe space-around;
         flex: 1;
         min-height: 100%;
-      }
-      .round.past-round .round-ties {
-        justify-content: flex-start;
-        gap: 8px;
       }
       .round-connector {
         flex: 0 0 18px;
@@ -1512,7 +1532,10 @@ class SoccerLiveBracketCard extends LitElement {
       /* Tab bar */
       .bracket-tabs {
         position: relative; z-index: 1;
-        display: flex; gap: 6px; padding: 0 16px 12px;
+        display: flex; gap: 6px; padding: 12px 16px 10px;
+      }
+      .my-next-banner + .bracket-tabs {
+        padding-top: 0;
       }
       .bracket-tab {
         font-size: 11px; font-weight: 700; padding: 5px 14px; border-radius: 99px;
@@ -2067,7 +2090,7 @@ class SoccerLiveBracketCard extends LitElement {
       /* My next match banner */
       .my-next-banner {
         position: relative; z-index: 1;
-        margin: 0 14px 12px;
+        margin: 12px 14px 12px;
         padding: 10px 14px;
         background: rgba(var(--cl-accent-rgb),0.07);
         border: 1px solid rgba(var(--cl-accent-rgb),0.18);
