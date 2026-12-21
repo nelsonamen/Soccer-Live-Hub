@@ -1,5 +1,5 @@
 import { LitElement, html, css } from 'lit';
-import { editorStyles, renderLanguageControl } from '../editor-helper.js';
+import { editorStyles, renderLanguageControl, soccerEntityIds } from '../editor-helper.js';
 import { t, resolveLang } from '../../i18n.js';
 import { renderSkinControls } from '../skin-editor.js';
 import { nextRadioIndex } from '../../skin-config.js';
@@ -100,13 +100,11 @@ class SoccerLiveTeamCardEditor extends LitElement {
 
   _fetchEntities() {
     if (!this.hass) return;
-    this.entities = Object.keys(this.hass.states)
-      .filter((entityId) =>
-        entityId.includes('soccerlive_next') || entityId.includes('soccer_live_next') ||
-        entityId.includes('soccerlive_all_mixed') || entityId.includes('soccer_live_all_mixed') ||
-        ['team_match', 'team_matches_mixed'].includes(this.hass.states[entityId]?.attributes?.sensor_type)
-      )
-      .sort();
+    this.entities = soccerEntityIds(this.hass, {
+      sensorTypes: ['team_match', 'team_matches_mixed', 'team_matches', 'match_day', 'all_matches_today', 'cup', 'competition_matches', 'league_matches'],
+      includes: ['soccerlive_next', 'soccer_live_next', 'soccerlive_all', 'soccer_live_all', 'proximo', 'todos'],
+      excludes: ['standings', 'classificacao', 'classificação', 'melhores_marcadores', 'scorers', 'top_scorers', 'quadro_eliminatorio', 'bracket', 'noticias', 'news', 'last', 'ultimo', 'último'],
+    });
   }
 
   render() {

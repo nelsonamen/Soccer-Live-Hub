@@ -4,6 +4,8 @@ import { skinStyles, applySkin } from "../../skins.js";
 import { renderSyncStatus } from "../card-error.js";
 import { raceModel } from "../shared-race-model.js";
 import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
+import { sortStandingsRows } from '../shared-standing.js';
+import { teamMatchesName } from '../shared-minimal-model.js';
 
 // Generate an inclusive integer range
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -390,25 +392,8 @@ class SoccerLiveStandingsCard extends LitElement {
     return 'zone-default';
   }
 
-  _sortStandings(standings, seasonName) {
-    let s = (standings || []).filter(t => t.rank != null || t.points != null);
-    s = s.slice().sort((a, b) => {
-      const ptsA = parseInt(a.points ?? a.pts ?? 0, 10);
-      const ptsB = parseInt(b.points ?? b.pts ?? 0, 10);
-      if (ptsB !== ptsA) return ptsB - ptsA;
-
-      const gdA = parseInt(a.goal_difference ?? a.gd ?? 0, 10);
-      const gdB = parseInt(b.goal_difference ?? b.gd ?? 0, 10);
-      if (gdB !== gdA) return gdB - gdA;
-
-      const gfA = parseInt(a.goals_for ?? a.gf ?? 0, 10);
-      const gfB = parseInt(b.goals_for ?? b.gf ?? 0, 10);
-      if (gfB !== gfA) return gfB - gfA;
-
-      return (a.team_name || '').localeCompare(b.team_name || '');
-    });
-    s.forEach((t, i) => { t.rank = i + 1; });
-    return s;
+  _sortStandings(standings) {
+    return sortStandingsRows(standings);
   }
 
   _currentGroup(standingsGroups) {
@@ -445,16 +430,20 @@ class SoccerLiveStandingsCard extends LitElement {
     const maxVisible = Math.min(this.maxTeamsVisible, total);
     const tableHeight = maxVisible * 48 + 50;
 
+    const allRows = showAllGroups
+      ? standingsGroups.flatMap(g => this._sortStandings(g.standings || [], seasonName))
+      : filteredStandings;
+
     // Positie van het uitgelichte team
     const highlightPos = this.highlightTeam
-      ? (filteredStandings.find(t => t.team_name && t.team_name.toLowerCase().includes(this.highlightTeam)) || {}).rank
+      ? (allRows.find(t => teamMatchesName(t.team_name, this.highlightTeam)) || {}).rank
       : null;
 
     // Seizoenstotalen
     const totalGames = Math.round(
-      filteredStandings.reduce((s, t) => s + (parseInt(t.games_played) || 0), 0) / 2
+      allRows.reduce((s, t) => s + (parseInt(t.games_played) || 0), 0) / 2
     );
-    const totalGoals = filteredStandings.reduce((s, t) => s + (parseInt(t.goals_for) || 0), 0);
+    const totalGoals = allRows.reduce((s, t) => s + (parseInt(t.goals_for) || 0), 0);
 
     // Controleer of ergens in het toernooi al gespeeld is (WK: andere groepen kunnen al lopen)
     const anyGroupHasGames = (stateObj.attributes.standings_groups || [])
@@ -554,7 +543,7 @@ class SoccerLiveStandingsCard extends LitElement {
       // Voeg uitgelicht team toe als het in de verborgen zone zit
       const hiddenHighlight = this.highlightTeam
         ? standings.slice(this.compactTop, total - this.compactBottom)
-            .find(t => t.team_name && t.team_name.toLowerCase().includes(this.highlightTeam))
+            .find(t => teamMatchesName(t.team_name, this.highlightTeam))
         : null;
       rows = [...top, ...(hiddenHighlight ? [hiddenHighlight] : []), { _separator: true, hiddenCount }, ...bottom];
       separatorAfter = true;
@@ -582,8 +571,7 @@ class SoccerLiveStandingsCard extends LitElement {
                   <span class="separator-dots">· · · ${team.hiddenCount} ${this._t('standings.compact_hidden')} · · ·</span>
                 </td>
               </tr>`;
-            const isHighlighted = this.highlightTeam && team.team_name &&
-              team.team_name.toLowerCase().includes(this.highlightTeam);
+            const isHighlighted = this.highlightTeam && teamMatchesName(team.team_name, this.highlightTeam);
             const num = (v) => {
               if (v === null || v === undefined || v === '') return null;
               const n = parseInt(String(v).replace('+', ''), 10);
@@ -641,8 +629,9 @@ class SoccerLiveStandingsCard extends LitElement {
             const gd = num(team.goal_difference);
             const gdClass = gd === null ? '' : (gd > 0 ? 'gd-pos' : (gd < 0 ? 'gd-neg' : ''));
             const gdLabel = gd === null ? '-' : (gd > 0 ? `+${gd}` : `${gd}`);
+            const isHighlighted = this.highlightTeam && teamMatchesName(team.team_name, this.highlightTeam);
             return html`
-              <tr class="${this._zoneClass(team.rank, total, team)}">
+              <tr class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
                 <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
                 <td class="team-cell">
                   <img src="${team.team_logo}" alt="${team.team_name}" />

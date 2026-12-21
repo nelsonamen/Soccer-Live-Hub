@@ -19,6 +19,9 @@ import { pitchStyles } from '../shared-pitch.js';
 import { matchHasDetails, requestMatchDetails, updatedMatch } from '../shared-detail-loader.js';
 import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
 import { renderPopupLineup, renderPopupSectionStyles, renderPopupTimeline } from '../shared-match-sections.js';
+import { teamMatchesName } from '../shared-minimal-model.js';
+import { matchTimestamp } from '../shared-match-order.js';
+import { resolveRoundInfo } from '../Bracket/bracket-model.js';
 
 /**
  * Soccer Live Team Card
@@ -100,14 +103,45 @@ class SoccerLiveTeamCard extends LitElement {
       'group stage': this._t('phase.group_stage'),
       'playoffs': this._t('phase.playoffs'),
     };
-    return map[String(phase).toLowerCase()] || phase;
+    const direct = map[String(phase).toLowerCase()];
+    if (direct) return direct;
+    const info = resolveRoundInfo(phase);
+    if (info.key) return this._t(info.key, info.vars);
+    return info.fallback || phase;
   }
 
   _shouldShowPhase(phase) {
     if (!phase) return false;
-    const lower = String(phase).toLowerCase();
-    if (lower === 'regular-season') return false;
+    const lower = String(phase).toLowerCase().trim();
+    if (lower === 'regular-season' || lower === 'regular season') return false;
     return true;
+  }
+
+  _pickFeaturedMatch(attributes) {
+    const matches = attributes?.matches || [];
+    if (matches.length <= 1) return matches[0] || null;
+
+    let pool = matches;
+    const targetComp = (this._config?.filter_competition || this._config?.category || this._config?.competition || '').trim();
+    if (targetComp && (attributes?.sensor_type === 'team_matches_mixed' || this._config?.filter_competition)) {
+      const lang = resolveLang(this.hass, this._config);
+      const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const targetKey = fold(displayCompetitionName(targetComp, lang) || targetComp);
+      const matched = matches.filter(m => {
+        const raw = m?.league_name || m?.competition_name || '';
+        const norm = fold(displayCompetitionName(raw, lang) || raw);
+        return norm && (norm === targetKey || norm.includes(targetKey) || targetKey.includes(norm));
+      });
+      if (matched.length) pool = matched;
+    }
+
+    const live = pool.find(m => m?.state === 'in');
+    if (live) return live;
+    const upcoming = pool
+      .filter(m => m?.state === 'pre')
+      .sort((a, b) => (matchTimestamp(a) || Infinity) - (matchTimestamp(b) || Infinity));
+    if (upcoming.length) return upcoming[0];
+    return pool[0];
   }
 
   connectedCallback() {
@@ -192,9 +226,8 @@ class SoccerLiveTeamCard extends LitElement {
     if (!this.hass || !this._config) return false;
     const stateObj = this.hass.states[this._config.entity];
     if (!stateObj) return false;
-    const matches = stateObj.attributes.matches || [];
-    if (matches.length === 0) return false;
-    const m = matches[0];
+    const m = this._pickFeaturedMatch(stateObj.attributes);
+    if (!m) return false;
     return m.home_team === eventData.home_team && m.away_team === eventData.away_team;
   }
 
@@ -553,13 +586,17 @@ class SoccerLiveTeamCard extends LitElement {
       return renderSyncStatusOrEmpty(attributes, (k) => this._t(k), () => {
         // Distinguish: wrong entity type vs off-season
         const entityId = this._config.entity || '';
-        if (!entityId.includes('soccerlive_next') && !entityId.includes('soccerlive_all_mixed') && !entityId.includes('soccer_live_next') && !entityId.includes('soccer_live_all_mixed'))
+        const st = attributes?.sensor_type || '';
+        const isMatchEntity = entityId.includes('soccerlive_next') || entityId.includes('soccerlive_all') ||
+          entityId.includes('soccer_live_next') || entityId.includes('soccer_live_all') ||
+          ['team_match', 'team_matches', 'team_matches_mixed', 'match_day', 'all_matches_today', 'cup', 'competition_matches', 'league_matches'].includes(st);
+        if (!isMatchEntity)
           return renderCardError('⚠️', this._t('ui.wrong_entity_type'), entityId, this._t('ui.wrong_entity_type_hint'));
         return renderInfoState('📅', this._t('ui.off_season'), this._t('team.off_season'));
       });
     }
 
-    const match = attributes.matches[0];
+    const match = this._pickFeaturedMatch(attributes);
     const _leagueName = (match.league_name && match.league_name !== 'N/A' ? match.league_name : '') || '';
     // league_info can list several of the team's competitions; pick the one that
     // matches THIS match rather than blindly taking the first entry (which may
@@ -595,8 +632,8 @@ class SoccerLiveTeamCard extends LitElement {
       radial-gradient(ellipse at 0% 0%, rgba(${homeRgb || '99,102,241'},0.18), transparent 55%),
       radial-gradient(ellipse at 100% 100%, rgba(${awayRgb || '236,72,153'},0.18), transparent 55%)` : '';
     const myTeam = this.myTeam || (attributes.team_name || '').toLowerCase();
-    const homeIsMyTeam = myTeam && match.home_team && match.home_team.toLowerCase().includes(myTeam);
-    const awayIsMyTeam = myTeam && match.away_team && match.away_team.toLowerCase().includes(myTeam);
+    const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
+    const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
 
     return html`
       <ha-card class="${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}">
@@ -704,8 +741,8 @@ class SoccerLiveTeamCard extends LitElement {
       <div class="upcoming-list">
         <div class="upcoming-list-title">${this._t('team.previous_matches')}</div>
         ${prev.map(m => {
-          const homeTracked = tracked && m.home_team && m.home_team.toLowerCase().includes(tracked);
-          const awayTracked = tracked && m.away_team && m.away_team.toLowerCase().includes(tracked);
+          const homeTracked = tracked && teamMatchesName(m.home_team, tracked);
+          const awayTracked = tracked && teamMatchesName(m.away_team, tracked);
           const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
           const homeWon = !isNaN(hs) && !isNaN(as_) && hs > as_;
           const awayWon = !isNaN(hs) && !isNaN(as_) && as_ > hs;
@@ -755,8 +792,8 @@ class SoccerLiveTeamCard extends LitElement {
       <div class="upcoming-list">
         <div class="upcoming-list-title">${this._t('team.upcoming_matches')}</div>
         ${upcoming.map(m => {
-          const homeTracked = tracked && m.home_team && m.home_team.toLowerCase().includes(tracked);
-          const awayTracked = tracked && m.away_team && m.away_team.toLowerCase().includes(tracked);
+          const homeTracked = tracked && teamMatchesName(m.home_team, tracked);
+          const awayTracked = tracked && teamMatchesName(m.away_team, tracked);
           const isLiveRow = m.state === 'in';
           const hasH2H = m.head_to_head && m.head_to_head.length > 0;
           const clickable = hasH2H;
@@ -810,7 +847,7 @@ class SoccerLiveTeamCard extends LitElement {
       const hs = parseInt(g.home_score) || 0;
       const as = parseInt(g.away_score) || 0;
       if (hs === as) { dr++; return; }
-      const h2hHomeIsOurs = (g.home_team || '').toLowerCase().includes(homeName) || homeName.includes((g.home_team || '').toLowerCase().split(' ')[0]);
+      const h2hHomeIsOurs = teamMatchesName(g.home_team, homeTeam);
       if (h2hHomeIsOurs ? hs > as : as > hs) hw++; else aw++;
     });
     const total = hw + dr + aw;
@@ -836,10 +873,7 @@ class SoccerLiveTeamCard extends LitElement {
           const awayWon = parseInt(g.away_score) > parseInt(g.home_score);
           // Colour the score from the followed team's perspective (same fuzzy
           // team match as the summary above).
-          const isOurs = name => {
-            const n = (name || '').toLowerCase();
-            return n.includes(homeName) || homeName.includes(n.split(' ')[0]);
-          };
+          const isOurs = name => teamMatchesName(name, homeTeam);
           const hs = parseInt(g.home_score, 10), as = parseInt(g.away_score, 10);
           let outcome = '';
           if (!Number.isNaN(hs) && !Number.isNaN(as)) {
@@ -893,9 +927,9 @@ class SoccerLiveTeamCard extends LitElement {
         this._isLoading = false;
         OfflineCache.set(this._config.entity, stateObj.attributes);
       }
-      if (stateObj && stateObj.attributes.matches && stateObj.attributes.matches[0]) {
-        const match = stateObj.attributes.matches[0];
-        if (match.venue !== this._lastWeatherVenue) {
+      if (stateObj && stateObj.attributes?.matches?.length) {
+        const match = this._pickFeaturedMatch(stateObj.attributes);
+        if (match && match.venue !== this._lastWeatherVenue) {
           this._loadWeather(match.venue, match.venue_lat, match.venue_lon, match.date_iso);
         }
       }
@@ -1085,7 +1119,7 @@ class SoccerLiveTeamCard extends LitElement {
         .popup-score-sep { opacity: 0.4; }
         .popup-clock { font-size: 12px; color: var(--cl-text-2, #94a3b8); margin-top: 8px; font-weight: 600; }
         .popup-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
-        .popup-stat-box { background: rgba(255,255,255,0.04); padding: 14px; border-radius: 14px; }
+        .popup-stat-box { background: var(--cl-card-2, rgba(127,127,127,0.08)); padding: 14px; border-radius: 14px; }
         .popup-stat-team { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--cl-text-2, #94a3b8); font-weight: 700; margin-bottom: 6px; }
         .popup-stat-row { font-size: 13px; margin-bottom: 2px; }
         .popup-stat-row span { color: var(--cl-text-2, #94a3b8); }
@@ -1095,28 +1129,28 @@ class SoccerLiveTeamCard extends LitElement {
         .popup-event-group.red { background: rgba(239,68,68,0.1); border-color: #ef4444; }
         .popup-event-title { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
         .popup-event-group.goal .popup-event-title { color: #6366f1; }
-        .popup-event-group.yellow .popup-event-title { color: #f59e0b; }
+        .popup-event-group.yellow .popup-event-title { color: #d97706; }
         .popup-event-group.red .popup-event-title { color: #ef4444; }
-        .popup-event-list { margin: 0; padding-left: 18px; font-size: 13px; color: #cbd5e1; }
+        .popup-event-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--cl-text, #cbd5e1); }
         .popup-event-list li { margin: 4px 0; }
         .popup-section { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
         .popup-section-h2h { background: rgba(99,102,241,0.08); border-color: var(--cl-accent, #6366f1); }
         .popup-section-title { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
         .popup-section-title.h2h { color: var(--cl-accent, #6366f1); }
-        .popup-h2h-summary { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: #cbd5e1; }
-        .popup-h2h-num { color: #fff; font-size: 18px; font-weight: 800; }
-        .popup-h2h-draw { color: #94a3b8; }
+        .popup-h2h-summary { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--cl-text-2, #cbd5e1); }
+        .popup-h2h-num { color: var(--cl-text, #fff); font-size: 18px; font-weight: 800; }
+        .popup-h2h-draw { color: var(--cl-text-2, #94a3b8); }
         .popup-h2h-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
         .popup-h2h-seg.home { background: var(--cl-accent, #6366f1); border-radius: 3px 0 0 3px; }
-        .popup-h2h-seg.draw { background: #94a3b8; }
+        .popup-h2h-seg.draw { background: var(--cl-text-2, #94a3b8); }
         .popup-h2h-seg.away { background: var(--cl-accent-2, #ec4899); border-radius: 0 3px 3px 0; }
         .popup-h2h-list { margin: 0; padding: 0; list-style: none; }
-        .popup-h2h-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 12px; }
-        .popup-h2h-team { color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+        .popup-h2h-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); font-size: 12px; }
+        .popup-h2h-team { color: var(--cl-text-2, #94a3b8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
         .popup-h2h-team.away { text-align: left; }
-        .popup-h2h-team.winner { color: #fff; font-weight: 800; }
-        .popup-h2h-score { font-weight: 700; color: #cbd5e1; white-space: nowrap; text-align: center; }
-        .popup-h2h-date { text-align: center; padding: 2px 0; font-size: 10px; color: #475569; border-bottom: 1px solid rgba(255,255,255,0.04); list-style: none; }
+        .popup-h2h-team.winner { color: var(--cl-text, #fff); font-weight: 800; }
+        .popup-h2h-score { font-weight: 700; color: var(--cl-text, #cbd5e1); white-space: nowrap; text-align: center; }
+        .popup-h2h-date { text-align: center; padding: 2px 0; font-size: 10px; color: var(--cl-text-2, #64748b); border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); list-style: none; }
         .popup-close-btn {
           background: linear-gradient(135deg, var(--cl-accent, #6366f1), var(--cl-accent-2, #ec4899));
           color: white;
@@ -1196,7 +1230,7 @@ class SoccerLiveTeamCard extends LitElement {
     h2h.forEach(g => {
       const hs = parseInt(g.home_score) || 0, as = parseInt(g.away_score) || 0;
       if (hs === as) { dr++; return; }
-      const ours = (g.home_team || '').toLowerCase().includes(homeName) || homeName.includes((g.home_team || '').toLowerCase().split(' ')[0]);
+      const ours = teamMatchesName(g.home_team, m.home_team);
       if (ours ? hs > as : as > hs) hw++; else aw++;
     });
     const tot = hw + dr + aw;

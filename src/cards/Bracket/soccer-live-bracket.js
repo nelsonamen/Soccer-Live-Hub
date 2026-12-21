@@ -5,12 +5,15 @@ import { soccerCardShellStyles } from "../card-shell.js";
 import { renderSyncStatusOrEmpty } from '../card-error.js';
 import { scoreText } from '../shared-score.js';
 import { matchTimestamp } from '../shared-match-order.js';
+import { sortStandingsRows } from '../shared-standing.js';
+import { teamMatchesName } from '../shared-minimal-model.js';
 import {
   resolveRoundInfo,
   formatBracketRoundLabel,
   sortBracketRounds,
   shouldConnectRounds,
   classifyTieState,
+  extractRawBracketRounds,
 } from './bracket-model.js';
 
 class SoccerLiveBracketCard extends LitElement {
@@ -82,7 +85,8 @@ class SoccerLiveBracketCard extends LitElement {
       }
       if (!target) {
         const todayKey = new Date().toLocaleDateString('en-CA', tz ? { timeZone: tz } : {});
-        target = this.shadowRoot?.querySelector(`.sched-day[data-date="${todayKey}"]`);
+        const days = [...(this.shadowRoot?.querySelectorAll('.sched-day[data-date]') || [])];
+        target = days.find(d => d.dataset.date === todayKey) || days.find(d => d.dataset.date > todayKey) || null;
       }
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
@@ -131,7 +135,7 @@ class SoccerLiveBracketCard extends LitElement {
 
   _matchesMyTeam(name) {
     if (!this._myTeam || !name) return false;
-    return name.toLowerCase().includes(this._myTeam.toLowerCase());
+    return teamMatchesName(name, this._myTeam);
   }
 
   _tieHasMyTeam(tie) {
@@ -201,29 +205,49 @@ class SoccerLiveBracketCard extends LitElement {
     });
   }
 
-  _renderMyNextMatch(scheduleMatches) {
+  _renderMyNextMatch(scheduleMatches, rounds = []) {
     if (this._config.show_next_match === false) return '';
-    if (!this._myTeam || !scheduleMatches?.length) return '';
+    if (!this._myTeam) return '';
     const now = Date.now();
-    const next = scheduleMatches.find(m => {
+    const minPreTs = now - 12 * 3600 * 1000;
+    const roundFallback = [];
+    for (const r of rounds || []) {
+      for (const tie of r?.ties || []) {
+        for (const leg of [tie?.single, tie?.leg1, tie?.leg2]) {
+          if (leg && (leg.home_team || leg.away_team)) {
+            roundFallback.push(leg.season_info ? leg : { ...leg, season_info: r.name });
+          }
+        }
+      }
+    }
+    const pool = (scheduleMatches && scheduleMatches.length) ? scheduleMatches : roundFallback;
+    if (!pool.length) return '';
+
+    const candidates = pool.filter(m => {
       if (!(this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team))) return false;
       if (m.state === 'in') return true;
-      if (m.state === 'pre') return (matchTimestamp(m) || 0) > now;
+      if (m.state === 'pre') return (matchTimestamp(m) || 0) >= minPreTs;
       return false;
+    }).sort((a, b) => {
+      if (a.state === 'in' && b.state !== 'in') return -1;
+      if (b.state === 'in' && a.state !== 'in') return 1;
+      return (matchTimestamp(a) || Infinity) - (matchTimestamp(b) || Infinity);
     });
+    const next = candidates[0];
     if (!next) return '';
     const isLive = next.state === 'in';
     const round = (next.season_info && next.season_info !== 'N/A') ? this._formatSeasonInfo(next.season_info) : '';
+    const hourUnit = resolveLang(this.hass, this._config) === 'nl' ? 'u' : 'h';
     return html`
       <div class="my-next-banner ${isLive ? 'live' : ''}">
         <div class="mnb-teams">
-          ${next.home_logo ? html`<img src="${next.home_logo}" class="mnb-logo">` : ''}
+          ${next.home_logo && next.home_logo !== 'N/A' ? html`<img src="${next.home_logo}" class="mnb-logo">` : ''}
           <span class="mnb-name">${next.home_team}</span>
           ${isLive
             ? html`<span class="mnb-score">${scoreText(next.home_score)} – ${scoreText(next.away_score)}</span>`
             : html`<span class="mnb-vs">${this._t('match.vs')}</span>`}
           <span class="mnb-name away">${next.away_team}</span>
-          ${next.away_logo ? html`<img src="${next.away_logo}" class="mnb-logo">` : ''}
+          ${next.away_logo && next.away_logo !== 'N/A' ? html`<img src="${next.away_logo}" class="mnb-logo">` : ''}
         </div>
         <div class="mnb-meta">
           ${round ? html`<span class="mnb-round-tag">${round}</span>` : ''}
@@ -232,7 +256,7 @@ class SoccerLiveBracketCard extends LitElement {
             if (diff > 0 && diff < 24 * 3600 * 1000) {
               const h = Math.floor(diff / 3600000);
               const m = Math.floor((diff % 3600000) / 60000);
-              return html`<span class="mnb-countdown">⏱ ${h > 0 ? `${h}u ${m}m` : `${m}m`}</span>`;
+              return html`<span class="mnb-countdown">⏱ ${h > 0 ? `${h}${hourUnit} ${m}m` : `${m}m`}</span>`;
             }
             const date = this._matchDate(next);
             return html`<span class="mnb-date">${this._formatDate(date)} · ${this._formatTime(date)}</span>`;
@@ -248,16 +272,17 @@ class SoccerLiveBracketCard extends LitElement {
       return html`<div class="sched-empty">${this._t('generic.no_match')}</div>`;
     }
     const now = Date.now();
-    const maxFuture = now + 45 * 24 * 3600 * 1000;
+    const maxFuture = now + 210 * 24 * 3600 * 1000;
+    const minPreTs = now - 12 * 3600 * 1000;
     const tz = this.hass?.config?.time_zone;
 
-    // Base filter: hide ESPN placeholder dates (post=must be past, pre=within 45 days)
+    // Base filter: hide ESPN placeholder dates (post=must be past, pre=within 210 days)
     const relevant = matches.filter(m => {
       const d = matchTimestamp(m);
       if (d === null) return false;
       if (m.state === 'in') return true;
       if (m.state === 'post') return d <= now;
-      return d >= now && d <= maxFuture;
+      return d >= minPreTs && d <= maxFuture;
     });
     const base = [...(relevant.length ? relevant : matches)]
       .sort((a, b) => {
@@ -363,7 +388,12 @@ class SoccerLiveBracketCard extends LitElement {
   }
 
   getCardSize() { return 6; }
-  static getConfigElement() { return document.createElement("soccer-live-bracket-editor"); }
+  static getConfigElement() {
+    if (!customElements.get("soccer-live-bracket-editor")) {
+      import("./soccer-live-bracket-editor.js");
+    }
+    return document.createElement("soccer-live-bracket-editor");
+  }
   static getStubConfig() {
     return { entity: "sensor.soccer_live_bracket", compact: false, style: 'list' };
   }
@@ -418,7 +448,9 @@ class SoccerLiveBracketCard extends LitElement {
     const { isLive, isPending, isTwoLegs, anyPlayed, showScoreBoxes, showTiedAgg } =
       classifyTieState(tie, aSingle, bSingle, aL1, aL2);
     const hasMyTeam = this._myTeam ? this._tieHasMyTeam(tie) : null;
-    const tieDate = this._matchDate(single) || this._matchDate(leg2) || this._matchDate(leg1) || tie.first_leg_date;
+    const leg1Unfinished = Boolean(leg1 && leg1.state !== 'post');
+    const tieDate = this._matchDate(single)
+      || (leg1Unfinished ? (this._matchDate(leg1) || tie.first_leg_date || this._matchDate(leg2)) : (this._matchDate(leg2) || this._matchDate(leg1) || tie.first_leg_date));
     const formatHeadDate = () => {
       if (!tieDate) return '';
       const dStr = this._formatDate(tieDate);
@@ -438,6 +470,7 @@ class SoccerLiveBracketCard extends LitElement {
     const alignLogos = hasLogoA || hasLogoB;
     const showPendingFoot = isPending && (!a.name || !b.name || !headDate);
     const hasFoot = isLive || (tie.aggregate && anyPlayed) || showTiedAgg || showPendingFoot || (tie.completed && hasMyTeam);
+    const cleanStr = (v) => (v && v !== 'N/A' && v !== 'Unknown' ? v : '');
 
     const renderTeamRow = (team, hasLogo, isWinner, isLoser, singleScore, leg1Score, leg2Score, penScore) => html`
       <div class="tie-row ${isWinner ? 'winner' : ''} ${isLoser ? 'loser' : ''}">
@@ -445,7 +478,7 @@ class SoccerLiveBracketCard extends LitElement {
           ${hasLogo
             ? html`<img src="${team.logo}" alt="${team.name || ''}" @error=${e => { e.target.style.visibility = 'hidden'; }} />`
             : alignLogos ? html`<span class="tlogo-ph" aria-hidden="true"></span>` : ''}
-          <span class="tname" title="${team.name || ''}">${team.abbrev || team.name || this._t('bracket.tbd')}</span>
+          <span class="tname" title="${cleanStr(team.name)}">${cleanStr(team.abbrev) || cleanStr(team.name) || this._t('bracket.tbd')}</span>
         </div>
         ${showScoreBoxes || isWinner ? html`
           <span class="legs">
@@ -529,8 +562,9 @@ class SoccerLiveBracketCard extends LitElement {
                    (tie.single?.state === 'in' ? tie.single : null);
     const liveClock = liveLeg?.clock || '';
     const isPending = !tie.leg1 && !tie.single;
-    const abbrA = a.abbrev || (a.name ? a.name.substring(0, 3).toUpperCase() : this._t('bracket.tbd'));
-    const abbrB = b.abbrev || (b.name ? b.name.substring(0, 3).toUpperCase() : this._t('bracket.tbd'));
+    const cleanStr = (v) => (v && v !== 'N/A' && v !== 'Unknown' ? v : '');
+    const abbrA = cleanStr(a.abbrev) || (cleanStr(a.name) ? cleanStr(a.name).substring(0, 3).toUpperCase() : this._t('bracket.tbd'));
+    const abbrB = cleanStr(b.abbrev) || (cleanStr(b.name) ? cleanStr(b.name).substring(0, 3).toUpperCase() : this._t('bracket.tbd'));
 
     const hasMyTeam = this._myTeam ? this._tieHasMyTeam(tie) : null;
     const tieDate = this._matchDate(tie.leg1) || this._matchDate(tie.leg2) || this._matchDate(tie.single) || tie.first_leg_date || null;
@@ -550,12 +584,12 @@ class SoccerLiveBracketCard extends LitElement {
           this._activeTab = 'schedule';
         }) : null}>
         <div class="mini-team ${isAW ? 'winner' : ''} ${isBW ? 'loser' : ''}">
-          ${a.logo ? html`<img src="${a.logo}" alt="${a.name}" />` : html`<div class="logo-ph"></div>`}
+          ${a.logo && a.logo !== 'N/A' ? html`<img src="${a.logo}" alt="${a.name}" />` : html`<div class="logo-ph"></div>`}
           <span class="abbr">${abbrA}</span>
           <span class="agg-num">${aAgg !== null ? aAgg : '-'}</span>
         </div>
         <div class="mini-team ${isBW ? 'winner' : ''} ${isAW ? 'loser' : ''}">
-          ${b.logo ? html`<img src="${b.logo}" alt="${b.name}" />` : html`<div class="logo-ph"></div>`}
+          ${b.logo && b.logo !== 'N/A' ? html`<img src="${b.logo}" alt="${b.name}" />` : html`<div class="logo-ph"></div>`}
           <span class="abbr">${abbrB}</span>
           <span class="agg-num">${bAgg !== null ? bAgg : '-'}</span>
         </div>
@@ -652,14 +686,14 @@ class SoccerLiveBracketCard extends LitElement {
     const r32InEarly = !!(r32 && fullBracket);
     const r16InEarly = !!(r16 && fullBracket);
 
-    // Early rounds shown below tree: R64+ always, R32/R16 when full bracket present
-    const earlyRounds = rounds.filter(r => {
-      if (r.name === 'Third Place' || r.name === 'Final' || r.name === 'Knockout Playoffs') return false;
-      if (r.size > 16) return true;
-      if (r.size === 16 && r32InEarly) return true;
-      if (r.size === 8 && r16InEarly) return true;
-      return false;
-    });
+    // Early rounds shown below tree: anything not placed in the main bracket columns
+    const treeRounds = new Set([
+      thirdPlaceRound, finalRound, playoffsRound,
+      qf, sf,
+      r32InEarly ? null : r32,
+      r16InEarly ? null : r16,
+    ].filter(Boolean));
+    const earlyRounds = rounds.filter(r => !treeRounds.has(r));
 
     const split = (round) => {
       if (!round) return { left: [], right: [] };
@@ -817,7 +851,10 @@ class SoccerLiveBracketCard extends LitElement {
   _renderGroups(groups) {
     return html`
       <div class="groups-view">
-        ${groups.map(g => html`
+        ${groups.map(g => {
+          const sorted = sortStandingsRows(g.standings || []);
+          const qualifyCount = sorted.length > 16 ? 8 : sorted.length <= 3 ? 1 : 2;
+          return html`
           <div class="group-block">
             <div class="group-title">${this._localizeGroupName(g.name, groups.length)}</div>
             <div class="group-header-row">
@@ -829,23 +866,32 @@ class SoccerLiveBracketCard extends LitElement {
               <span class="gh-stat">${this._t('mini.gd')}</span>
               <span class="gh-pts">${this._t('mini.pts')}</span>
             </div>
-            ${g.standings.map((row, i) => html`
-              <div class="group-row ${this._matchesMyTeam(row.team_name) ? 'my-team' : ''} ${i < 2 ? 'qualify' : ''}">
+            ${sorted.map((row, i) => {
+              const isMy = this._matchesMyTeam(row.team_name || row.team);
+              const played = row.games_played ?? row.played ?? ((parseInt(row.wins, 10) || 0) + (parseInt(row.draws, 10) || 0) + (parseInt(row.losses, 10) || 0));
+              const rawGd = row.goal_difference ?? row.gd;
+              const numGd = rawGd !== null && rawGd !== undefined && rawGd !== '' ? parseInt(String(rawGd).replace('+', ''), 10) : null;
+              const gdDisplay = Number.isFinite(numGd) ? (numGd > 0 ? `+${numGd}` : `${numGd}`) : (rawGd ?? '-');
+              const zoneStyle = !isMy && row.zone_color ? `box-shadow: inset 3px 0 0 ${row.zone_color};` : '';
+              return html`
+              <div class="group-row ${isMy ? 'my-team' : ''} ${i < qualifyCount ? 'qualify' : ''}" style="${zoneStyle}">
                 <span class="g-rank">${row.rank}</span>
                 ${row.team_logo && row.team_logo !== 'N/A'
                   ? html`<img class="g-logo" src="${row.team_logo}" alt="" @error=${e => e.target.style.display='none'}>`
                   : html`<div class="g-logo-ph"></div>`}
-                <span class="g-name">${row.team_name}</span>
-                <span class="g-stat">${row.games_played}</span>
-                <span class="g-stat">${row.wins}</span>
-                <span class="g-stat">${row.draws}</span>
-                <span class="g-stat">${row.losses}</span>
-                <span class="g-stat g-gd ${Number(row.goal_difference) > 0 ? 'pos' : Number(row.goal_difference) < 0 ? 'neg' : ''}">${row.goal_difference}</span>
-                <span class="g-pts">${row.points}</span>
+                <span class="g-name">${row.team_name || row.team}</span>
+                <span class="g-stat">${played}</span>
+                <span class="g-stat">${row.wins ?? 0}</span>
+                <span class="g-stat">${row.draws ?? 0}</span>
+                <span class="g-stat">${row.losses ?? 0}</span>
+                <span class="g-stat g-gd ${Number.isFinite(numGd) ? (numGd > 0 ? 'pos' : numGd < 0 ? 'neg' : '') : ''}">${gdDisplay}</span>
+                <span class="g-pts">${row.points ?? row.pts ?? 0}</span>
               </div>
-            `)}
+              `;
+            })}
           </div>
-        `)}
+          `;
+        })}
       </div>
     `;
   }
@@ -900,7 +946,7 @@ class SoccerLiveBracketCard extends LitElement {
       this._observedContainer = container;
     }
 
-    if (this._compact || this._cardStyle === 'tree') {
+    if (this._compact || this._cardStyle === 'tree' || container.classList.contains('single-round')) {
       if (container.style.height) container.style.height = '';
       return;
     }
@@ -1019,8 +1065,28 @@ class SoccerLiveBracketCard extends LitElement {
     const stateObj = this.hass.states[this._config.entity];
     if (!stateObj) return html`<ha-card class="empty">${this._t('generic.unknown_entity')}: ${this._config.entity}</ha-card>`;
 
-    const rawRounds = stateObj.attributes.rounds || [];
-    const rounds = sortBracketRounds(rawRounds);
+    const matchesEntityId = this._config.matches_entity || this._matchesEntity;
+    const matchesStateObj = matchesEntityId ? this.hass.states[matchesEntityId] : null;
+    const rawScheduleMatches = matchesStateObj?.attributes?.matches || stateObj.attributes.matches || [];
+    const scheduleMatches = rawScheduleMatches.length
+      ? rawScheduleMatches
+      : [...(stateObj.attributes.upcoming_matches || []), ...(stateObj.attributes.previous_matches || [])];
+    const hasSchedule = scheduleMatches.length > 0;
+
+    const compContext = stateObj.attributes.competition_name
+      || stateObj.attributes.league_name
+      || (scheduleMatches[0]?.league_name && scheduleMatches[0].league_name !== 'N/A' ? scheduleMatches[0].league_name : '')
+      || this._config.category
+      || this._config.competition
+      || this._config.entity;
+    const rawRounds = extractRawBracketRounds(stateObj.attributes, scheduleMatches, {
+      filterCompetition: this._config.filter_competition,
+      competition: this._config.category || this._config.competition || compContext,
+    });
+    const rounds = sortBracketRounds(rawRounds, {
+      matches: scheduleMatches,
+      competition: compContext,
+    });
     const activeRound = Math.min(this._activeRoundIdx ?? 0, Math.max(0, rounds.length - 1));
 
     const groupsEntityId = this._config.groups_entity;
@@ -1028,11 +1094,6 @@ class SoccerLiveBracketCard extends LitElement {
     const rawGroups = groupsStateObj?.attributes?.standings_groups || stateObj.attributes.standings_groups || [];
     const groupsData = rawGroups.filter(g => g.standings?.length);
     const hasGroups = groupsData.length > 0;
-
-    const matchesEntityId = this._config.matches_entity || this._matchesEntity;
-    const matchesStateObj = matchesEntityId ? this.hass.states[matchesEntityId] : null;
-    const scheduleMatches = matchesStateObj?.attributes?.matches || stateObj.attributes.matches || [];
-    const hasSchedule = scheduleMatches.length > 0;
 
     if (rounds.length === 0 && !hasGroups && !hasSchedule) {
       return renderSyncStatusOrEmpty(stateObj.attributes, (k) => this._t(k), () => html`
@@ -1058,7 +1119,7 @@ class SoccerLiveBracketCard extends LitElement {
       <ha-card class="${this._compact ? 'compact' : ''} style-${this._cardStyle}">
         <div class="hero-bg"></div>
 
-        ${this._renderMyNextMatch(scheduleMatches)}
+        ${this._renderMyNextMatch(scheduleMatches, rounds)}
 
         ${(hasGroups || hasSchedule) ? html`
           <div class="bracket-tabs" role="tablist">
@@ -1119,7 +1180,7 @@ class SoccerLiveBracketCard extends LitElement {
                       })}
                     </div>
                   ` : ''}
-                  <div class="rounds-container ${this._compact ? 'compact' : ''}"
+                  <div class="rounds-container ${this._compact ? 'compact' : ''} ${rounds.length === 1 ? 'single-round' : ''}"
                        @scroll=${(e) => this._onRoundsScroll(e)}
                        @scrollend=${() => this._onScrollEnd()}>
                     ${rounds.map((round, idx) => {
@@ -1284,6 +1345,20 @@ class SoccerLiveBracketCard extends LitElement {
         flex: 0 0 0px;
         height: 1px;
         pointer-events: none;
+      }
+      .rounds-container.single-round {
+        overflow-x: visible;
+        overflow-y: visible;
+      }
+      .rounds-container.single-round .round {
+        flex: 1 1 100%;
+        min-width: 0;
+        max-width: none;
+      }
+      .rounds-container.single-round .round-ties {
+        justify-content: flex-start;
+        gap: 8px;
+        min-height: 0;
       }
       .round-col-header {
         padding: 4px 6px;
@@ -1587,7 +1662,7 @@ class SoccerLiveBracketCard extends LitElement {
         align-items: center;
         gap: 2px;
         padding: 5px 8px;
-        border-bottom: 1px solid rgba(255,255,255,0.03);
+        border-bottom: 1px solid var(--cl-divider);
         transition: background 0.15s;
       }
       .group-row:last-child { border-bottom: none; }

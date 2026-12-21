@@ -11,6 +11,9 @@ test('teamMatchesName: exact, subset, but not substring false positives', () => 
   assert.equal(teamMatchesName('Feyenoord', 'Feyenoord Rotterdam'), true);   // subset (reverse)
   assert.equal(teamMatchesName('Internacional', 'Inter'), false);            // was a substring false positive
   assert.equal(teamMatchesName('Atlético', 'Atletico'), true);              // accent-insensitive
+  assert.equal(teamMatchesName('Porto', 'FC Porto'), true);                 // club prefix tolerance
+  assert.equal(teamMatchesName('Sporting Clube de Portugal', 'Sporting CP'), true);
+  assert.equal(teamMatchesName('FC Porto B', 'FC Porto'), false);           // reserve team mismatch
   assert.equal(teamMatchesName('', 'Inter'), false);
 });
 
@@ -72,12 +75,13 @@ test('computeForm: W/D/L newest-first with summary', () => {
   assert.deepEqual([f.w, f.d, f.l], [1, 1, 1]);
 });
 
-test('standingsRows: computes played and normalises fields', () => {
+test('standingsRows: computes played, sorts by rank, and normalises fields', () => {
   const attrs = { standings: [
-    { rank: 1, team_name: 'PSV', wins: 3, draws: 0, losses: 0, points: '9', goal_difference: 7 },
     { rank: 2, team: 'Feyenoord', played: 3, points: '7', goal_difference: 5 },
+    { rank: 1, team_name: 'PSV', wins: 3, draws: 0, losses: 0, points: '9', goal_difference: 7 },
   ]};
   const rows = standingsRows(attrs, 10);
+  assert.equal(rows[0].team, 'PSV');
   assert.equal(rows[0].played, 3);          // derived from w+d+l
   assert.equal(rows[1].played, 3);          // explicit played kept
   assert.equal(rows[1].team, 'Feyenoord');  // team fallback

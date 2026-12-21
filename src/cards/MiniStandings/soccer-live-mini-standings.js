@@ -4,6 +4,8 @@ import { skinStyles, applySkin } from "../../skins.js";
 import { renderCardError, renderSyncStatusOrEmpty } from "../card-error.js";
 import { soccerCardShellStyles } from "../card-shell.js";
 import { displayCompetitionName } from "../shared-competition.js";
+import { sortStandingsRows } from "../shared-standing.js";
+import { teamMatchesName } from "../shared-minimal-model.js";
 
 class SoccerLiveMiniStandingsCard extends LitElement {
   static get properties() { return { hass: {}, _config: {}, _selectedGroup: { type: String } }; }
@@ -119,22 +121,7 @@ class SoccerLiveMiniStandingsCard extends LitElement {
 
     // Find active group
     const activeGroup = groups.find(g => g.name === this._selectedGroup) || groups[0];
-    let standings = activeGroup ? (activeGroup.standings || []) : [];
-
-    // Sort by points (desc), then wins (desc), then goal difference (desc)
-    standings = standings.sort((a, b) => {
-      const ptsA = parseInt(a.pts || a.points || 0);
-      const ptsB = parseInt(b.pts || b.points || 0);
-      if (ptsA !== ptsB) return ptsB - ptsA;
-
-      const wA = parseInt(a.W || a.wins || 0);
-      const wB = parseInt(b.W || b.wins || 0);
-      if (wA !== wB) return wB - wA;
-
-      const gdA = parseInt(a.GD || a.goal_difference || 0);
-      const gdB = parseInt(b.GD || b.goal_difference || 0);
-      return gdB - gdA;
-    });
+    const standings = sortStandingsRows(activeGroup ? (activeGroup.standings || []) : []);
 
     const maxRows = this._config.max_rows || standings.length;
     const myTeam = (this._config.highlight_team || '').toLowerCase();
@@ -187,7 +174,7 @@ class SoccerLiveMiniStandingsCard extends LitElement {
             <th>${this._t('mini.pts')}</th>
           </tr>
           ${rows.map(row => {
-            const isHl = myTeam && row.team_name && row.team_name.toLowerCase().includes(myTeam);
+            const isHl = myTeam && teamMatchesName(row.team_name || row.team, myTeam);
             const played = (parseInt(row.wins)||0) + (parseInt(row.draws)||0) + (parseInt(row.losses)||0);
             const gd = parseInt(row.goal_difference) || 0;
             const gdLabel = gd > 0 ? `+${gd}` : `${gd}`;

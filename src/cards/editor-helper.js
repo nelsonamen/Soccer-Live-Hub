@@ -62,14 +62,14 @@ export function soccerEntityIds(hass, { sensorTypes = [], includes = [], exclude
 
   return Object.keys(hass.states).filter(entityId => {
     if (!entityId.startsWith('sensor.')) return false;
-    if (!entityId.includes('soccer_live_') && !entityId.includes('soccerlive_') && !entityId.includes('soccer_')) return false;
-
-    const lowerId = entityId.toLowerCase();
-    if (exc.length && exc.some(part => lowerId.includes(part))) return false;
-
     const stateObj = hass.states[entityId];
     const attrs = stateObj?.attributes || {};
     const sensorType = attrs.sensor_type || '';
+    const hasSoccerPrefix = entityId.includes('soccer_live_') || entityId.includes('soccerlive_') || entityId.includes('soccer_');
+    if (!hasSoccerPrefix && !(sensorType && types.has(sensorType))) return false;
+
+    const lowerId = entityId.toLowerCase();
+    if (exc.length && exc.some(part => lowerId.includes(part))) return false;
 
     if (types.has(sensorType)) return true;
     if (inc.length && inc.some(part => lowerId.includes(part))) return true;
@@ -78,7 +78,7 @@ export function soccerEntityIds(hass, { sensorTypes = [], includes = [], exclude
     if (types.has('standings') && (attrs.standings_groups || attrs.standings)) return true;
     if (types.has('team_match') && (attrs.matches || attrs.match || attrs.next_match)) return true;
     if (types.has('top_scorers') && (attrs.top_scorers || attrs.scorers)) return true;
-    if (types.has('bracket') && (attrs.rounds || attrs.bracket)) return true;
+    if (types.has('bracket') && (attrs.rounds || attrs.bracket || attrs.cup_rounds || attrs.knockout_rounds)) return true;
 
     return false;
   }).sort();
@@ -238,7 +238,7 @@ export function discoverSoccerModels(hass, config = {}) {
       models.standings_model = entityId;
     } else if (!models.last_match_model && (sensorType === 'last_match' || cleanId.includes('last'))) {
       models.last_match_model = entityId;
-    } else if (!models.bracket_model && (sensorType === 'bracket' || cleanId.includes('bracket') || stateObj?.attributes?.rounds)) {
+    } else if (!models.bracket_model && (sensorType === 'bracket' || cleanId.includes('bracket') || stateObj?.attributes?.rounds || stateObj?.attributes?.bracket)) {
       models.bracket_model = entityId;
     }
   }
@@ -291,7 +291,7 @@ export function discoverSoccerModels(hass, config = {}) {
     for (const [entityId, stateObj] of Object.entries(hass.states)) {
       if (!isSoccerSensor(entityId, stateObj)) continue;
       const cleanId = entityId.toLowerCase();
-      if (stateObj?.attributes?.sensor_type === 'bracket' || cleanId.includes('bracket') || stateObj?.attributes?.rounds) {
+      if (stateObj?.attributes?.sensor_type === 'bracket' || cleanId.includes('bracket') || stateObj?.attributes?.rounds || stateObj?.attributes?.bracket) {
         models.bracket_model = entityId;
         break;
       }

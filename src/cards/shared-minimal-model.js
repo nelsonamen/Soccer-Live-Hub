@@ -1,5 +1,6 @@
 // Pure, lit-free logic for the Minimal card variants, so live priority, form,
 // standings and variant/sensor rules can be unit-tested without rendering.
+import { sortStandingsRows } from './shared-standing.js';
 
 /** Pick the match to feature: a live one first, then the next upcoming, then a
  * pre match / next_match. Live wins even when upcoming_matches also exists. */
@@ -32,19 +33,39 @@ export function normalizeTeamName(s) {
     .trim();
 }
 
+const CLUB_FILLER_TOKENS = new Set([
+  'fc', 'cf', 'sc', 'sl', 'cp', 'cd', 'ud', 'gd', 'ac', 'as', 'rc', 'afc',
+  'fk', 'sk', 'bk', 'if', 'clube', 'club', 'de', 'do', 'da',
+]);
+const RESERVE_TOKENS = new Set([
+  'b', 'ii', 'u23', 'u21', 'u19', 'u18', 'u17',
+  'women', 'femenino', 'feminino', 'vrouwen', 'frauen',
+]);
+
+function coreTeamTokens(normalized) {
+  const tokens = normalized ? normalized.split(' ').filter(Boolean) : [];
+  const filtered = tokens.filter(tok => !CLUB_FILLER_TOKENS.has(tok));
+  return filtered.length ? filtered : tokens;
+}
+
 /**
  * Whether a team name refers to the tracked team, avoiding substring false
- * positives (e.g. "Inter" vs "Internacional"): exact after normalisation, or
- * one name's whole-word tokens being a subset of the other's (so "Feyenoord"
- * matches "Feyenoord Rotterdam"). Genuinely ambiguous cases like "Inter" vs
- * "Inter Miami" still need an id.
+ * positives (e.g. "Inter" vs "Internacional") and reserve-team mismatches
+ * ("FC Porto" vs "FC Porto B"), while matching common club prefixes
+ * ("FC Porto" vs "Porto", "Sporting CP" vs "Sporting Clube de Portugal").
  */
 export function teamMatchesName(name, tracked) {
   const a = normalizeTeamName(name);
   const b = normalizeTeamName(tracked);
   if (!a || !b) return false;
   if (a === b) return true;
-  const at = a.split(" "), bt = b.split(" ");
+  const rawA = a.split(' ');
+  const rawB = b.split(' ');
+  const resA = rawA.filter(tok => RESERVE_TOKENS.has(tok)).join(' ');
+  const resB = rawB.filter(tok => RESERVE_TOKENS.has(tok)).join(' ');
+  if (resA !== resB) return false;
+  const at = coreTeamTokens(a);
+  const bt = coreTeamTokens(b);
   const subset = (x, y) => x.every((t) => y.includes(t));
   return subset(at, bt) || subset(bt, at);
 }
@@ -100,7 +121,7 @@ export function standingsRows(attrs, max = 20) {
   // array doesn't block a populated standings_groups fallback.
   const direct = Array.isArray(a.standings) ? a.standings : [];
   const grouped = a.standings_groups && a.standings_groups[0] && a.standings_groups[0].standings;
-  const table = direct.length ? direct : (Array.isArray(grouped) ? grouped : []);
+  const table = sortStandingsRows(direct.length ? direct : (Array.isArray(grouped) ? grouped : []));
   return table.slice(0, Math.max(0, max)).map((r, i) => ({
     rank: r.rank != null ? r.rank : i + 1,
     team: r.team_name || r.team || "",

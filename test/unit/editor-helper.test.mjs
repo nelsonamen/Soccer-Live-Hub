@@ -27,3 +27,23 @@ test('soccerEntityIds matches by sensor_type regardless of localized entity_id (
   assert.ok(!result.includes('sensor.living_room_temperature'));
   assert.ok(!result.includes('light.kitchen'));
 });
+
+test('soccerEntityIds discovers Taça de Portugal cup/match sensors for Bracket editor', () => {
+  const hass = {
+    states: {
+      'sensor.soccer_live_por_taca_portugal': { attributes: { sensor_type: 'match_day' } },
+      'sensor.taca_de_portugal': { attributes: { sensor_type: 'team_matches' } },
+      'sensor.soccer_live_quadro_eliminatorio_ucl': { attributes: {} },
+      'sensor.soccer_live_por_1_standings': { attributes: { sensor_type: 'standings' } },
+    },
+  };
+  const result = soccerEntityIds(hass, {
+    sensorTypes: ['bracket', 'match_day', 'team_matches', 'team_matches_mixed', 'all_matches_today', 'cup'],
+    includes: ['soccerlive_bracket', 'soccer_live_bracket', 'quadro_eliminatorio', 'taca', 'cup'],
+    excludes: ['standings'],
+  });
+  assert.ok(result.includes('sensor.soccer_live_por_taca_portugal'));
+  assert.ok(result.includes('sensor.taca_de_portugal'));
+  assert.ok(result.includes('sensor.soccer_live_quadro_eliminatorio_ucl'));
+  assert.ok(!result.includes('sensor.soccer_live_por_1_standings'));
+});

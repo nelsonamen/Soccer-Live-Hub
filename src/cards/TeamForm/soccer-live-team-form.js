@@ -8,6 +8,7 @@ import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from '../ca
 import { renderLoading } from '../loading-spinner.js';
 import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from '../shared-header.js';
 import { soccerCardShellStyles } from '../card-shell.js';
+import { teamMatchesName } from '../shared-minimal-model.js';
 
 class SoccerLiveTeamFormCard extends LitElement {
   static get properties() {
@@ -102,8 +103,8 @@ class SoccerLiveTeamFormCard extends LitElement {
       : upcomingRaw;
     const team    = this._config.team_name || attrs.team_name || this._detectTeam(prev) || '';
     const tracked = team.toLowerCase();
-    const trackedIsHome = tracked && next?.home_team?.toLowerCase().includes(tracked);
-    const trackedIsAway = tracked && next?.away_team?.toLowerCase().includes(tracked);
+    const trackedIsHome = tracked && teamMatchesName(next?.home_team, tracked);
+    const trackedIsAway = tracked && teamMatchesName(next?.away_team, tracked);
     const logo = attrs.team_logo
       || (trackedIsHome ? next?.home_logo : trackedIsAway ? next?.away_logo : null)
       || next?.home_logo || '';
@@ -113,7 +114,7 @@ class SoccerLiveTeamFormCard extends LitElement {
 
     // Compute W/D/L per previous match (oldest → newest)
     const results = [...prev].reverse().map(m => {
-      const isHome = tracked && m.home_team?.toLowerCase().includes(tracked);
+      const isHome = tracked && teamMatchesName(m.home_team, tracked);
       const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
       if (isNaN(hs) || isNaN(as_)) return null;
       if (hs === as_) return { r: 'D', m };
@@ -126,15 +127,15 @@ class SoccerLiveTeamFormCard extends LitElement {
 
     // Goals scored / conceded per match for the trend bars
     const goalData = [...prev].reverse().map(m => {
-      const isHome = tracked && m.home_team?.toLowerCase().includes(tracked);
+      const isHome = tracked && teamMatchesName(m.home_team, tracked);
       const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
       if (isNaN(hs) || isNaN(as_)) return null;
       return { scored: isHome ? hs : as_, conceded: isHome ? as_ : hs };
     }).filter(Boolean);
 
     // Compute Home and Away records & form specifically for the tracked team
-    const homeMatches = prev.filter(m => tracked && m.home_team?.toLowerCase().includes(tracked));
-    const awayMatches = prev.filter(m => tracked && m.away_team?.toLowerCase().includes(tracked));
+    const homeMatches = prev.filter(m => tracked && teamMatchesName(m.home_team, tracked));
+    const awayMatches = prev.filter(m => tracked && teamMatchesName(m.away_team, tracked));
 
     const computeRecordAndForm = (matchList, isHomeSide) => {
       const valid = [...matchList].reverse().map(m => {
@@ -228,7 +229,7 @@ class SoccerLiveTeamFormCard extends LitElement {
         <div class="section">
           <div class="section-label">${this._t('team.previous_matches')}</div>
           ${prev.map(m => {
-            const isHome = tracked && m.home_team?.toLowerCase().includes(tracked);
+            const isHome = tracked && teamMatchesName(m.home_team, tracked);
             const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
             const scored = isHome ? hs : as_, conceded = isHome ? as_ : hs;
             const res = isNaN(hs) || isNaN(as_) ? null : (scored > conceded ? 'W' : scored < conceded ? 'L' : 'D');

@@ -6,7 +6,7 @@ import { applySkin } from './skins.js';
 import { displayCompetitionName } from './cards/shared-competition.js';
 
 console.info(
-  '%c SOCCER-LIVE-HUB %c v1.4.0-google-bracket Loaded successfully ',
+  '%c SOCCER-LIVE-HUB %c v1.5.0-google-bracket Loaded successfully ',
   'background: #0284c7; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;',
   'color: #0284c7; font-weight: bold;'
 );
@@ -82,11 +82,24 @@ function getModuleCategory(mod, hass, config = {}) {
   if (!mod) return 'Geral';
   if (mod.category && mod.category.trim()) return mod.category.trim();
 
+  const clean = v => {
+    const s = String(v || '').trim();
+    return s && !['n/a', 'unknown', 'none', 'null'].includes(s.toLowerCase()) ? s : null;
+  };
   const entityId = mod.entity;
   if (entityId && hass?.states?.[entityId]) {
     const attrs = hass.states[entityId].attributes || {};
-    const leagueName = attrs.league_name || attrs.competition_name || (attrs.matches?.[0]?.league_name && attrs.matches[0].league_name !== 'N/A' ? attrs.matches[0].league_name : null) || (attrs.league_info?.[0]?.name && attrs.league_info[0].name !== 'N/A' ? attrs.league_info[0].name : null) || null;
-    const compDisplay = leagueName ? displayCompetitionName(leagueName, resolveLang(hass, config)) : (attrs.league_abbreviation && attrs.league_abbreviation !== 'N/A' ? attrs.league_abbreviation : null);
+    const leagueName = clean(attrs.league_name)
+      || clean(attrs.competition_name)
+      || clean(attrs.competition)
+      || clean(attrs.league)
+      || clean(attrs.matches?.[0]?.league_name)
+      || clean(attrs.matches?.[0]?.competition_name)
+      || clean(attrs.league_info?.[0]?.name)
+      || null;
+    const compDisplay = leagueName
+      ? displayCompetitionName(leagueName, resolveLang(hass, config))
+      : clean(attrs.league_abbreviation);
     if (compDisplay) return compDisplay;
   }
   return 'Geral';
@@ -457,7 +470,7 @@ class SoccerLiveCardEditor extends LitElement {
       const curMod = curModules[this._selectedModuleIndex];
       if (!curMod) return;
 
-      const merged = { ...curMod, ...detail };
+      const merged = { ...detail };
       merged.id = curMod.id;
       merged.type = curMod.type;
       const isGenericTitle = !curMod.title || [
@@ -1059,8 +1072,8 @@ class SoccerLiveCard extends HTMLElement {
     return [];
   }
 
-  _getGroupedModules() {
-    const modules = this._getModules();
+  _getGroupedModules(moduleList) {
+    const modules = Array.isArray(moduleList) ? moduleList : this._getModules();
     const groups = new Map();
     if (!Array.isArray(modules)) {
       groups.set('Geral', [{ id: 'mod_default', type: 'team', title: 'Próximo Jogo', entity: '' }]);
@@ -1125,9 +1138,10 @@ class SoccerLiveCard extends HTMLElement {
   }
 
   _resolveModuleEntity(mod) {
-    if (mod.entity && this._hass?.states?.[mod.entity]) {
+    if (mod.entity && (!this._hass?.states || this._hass.states[mod.entity])) {
       return mod.entity;
     }
+    if (mod.entity) return mod.entity;
     const teamName = mod.team || this._config?.team || '';
     const cleanTeam = teamName.toLowerCase().replace(/[^a-z0-9]/g, '');
     const type = normalizeCardType(mod.type || 'team');
@@ -1394,7 +1408,7 @@ class SoccerLiveCard extends HTMLElement {
     const textActive = isDark ? '#0f172a' : (isLight ? '#ffffff' : 'var(--card-background-color, #ffffff)');
     const borderActive = isDark ? '#ffffff' : (isLight ? '#0f172a' : 'var(--primary-text-color, #000000)');
 
-    const groups = this._getGroupedModules();
+    const groups = this._getGroupedModules(modules);
     const teams = [...groups.keys()];
 
     if (!this._activeTeam || !groups.has(this._activeTeam)) {
@@ -1465,9 +1479,13 @@ class SoccerLiveCard extends HTMLElement {
     const hasMultipleCategories = categories.length > 1 || (categories.length === 1 && categories[0] !== 'Geral');
 
     if (hasMultipleCategories) {
-      if (!this._activeCategory || !categoriesMap.has(this._activeCategory)) {
+      if (!this._activeCategory || !categoriesMap.has(this._activeCategory) || this._isPreviewCard()) {
         const curMod = teamModules.find(m => m.id === this._activeModuleId);
-        this._activeCategory = curMod ? this._getModuleCategory(curMod) : categories[0];
+        if (curMod) {
+          this._activeCategory = this._getModuleCategory(curMod);
+        } else if (!this._activeCategory || !categoriesMap.has(this._activeCategory)) {
+          this._activeCategory = categories[0];
+        }
       }
 
       const categoriesRow = document.createElement('div');

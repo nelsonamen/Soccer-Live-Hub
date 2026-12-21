@@ -90,6 +90,12 @@ const COMPETITION_ALIASES = {
   'portuguese liga': 'Primeira Liga',
   'liga portugal': 'Primeira Liga',
   'primeira liga': 'Primeira Liga',
+  'portuguese taca de portugal': 'Taça de Portugal',
+  'portuguese taça de portugal': 'Taça de Portugal',
+  'portuguese cup': 'Taça de Portugal',
+  'portuguese taca da liga': 'Taça da Liga',
+  'portuguese taça da liga': 'Taça da Liga',
+  'portuguese league cup': 'Taça da Liga',
 };
 
 const LOCALIZED_COMPETITION_NAMES = {

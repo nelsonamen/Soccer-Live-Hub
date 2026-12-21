@@ -15,6 +15,7 @@ import { soccerCardShellStyles } from "../card-shell.js";
 import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from "../shared-header.js";
 import { requestMatchDetails, matchHasDetails } from "../shared-detail-loader.js";
 import { historicalH2H } from "../shared-archive-model.js";
+import { teamMatchesName } from "../shared-minimal-model.js";
 
 /**
  * Soccer Live Last Match Card
@@ -147,8 +148,8 @@ class SoccerLiveLastMatchCard extends LitElement {
     const awayWin = Number.isFinite(homeGoals) && Number.isFinite(awayGoals) && awayGoals > homeGoals;
 
     const myTeam = (this._config.my_team || this._config.team_name || attrs.team_name || "").toLowerCase();
-    const homeIsMyTeam = myTeam && match.home_team && match.home_team.toLowerCase().includes(myTeam);
-    const awayIsMyTeam = myTeam && match.away_team && match.away_team.toLowerCase().includes(myTeam);
+    const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
+    const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
 
     const logoEl = (logo, abbrev) => logo
       ? html`<img class="team-logo-big" src="${logo}" alt="" loading="lazy">`
@@ -502,8 +503,8 @@ class SoccerLiveLastMatchCard extends LitElement {
     const outcome = (g) => {
       const hs = parseInt(g.home_score, 10), as_ = parseInt(g.away_score, 10);
       if (!tracked || Number.isNaN(hs) || Number.isNaN(as_)) return "";
-      const isHome = (g.home_team || g.home || "").toLowerCase().includes(tracked);
-      const isAway = (g.away_team || g.away || "").toLowerCase().includes(tracked);
+      const isHome = teamMatchesName(g.home_team || g.home || "", tracked);
+      const isAway = teamMatchesName(g.away_team || g.away || "", tracked);
       if (!isHome && !isAway) return "";
       if (hs === as_) return "draw";
       return ((isHome && hs > as_) || (isAway && as_ > hs)) ? "win" : "loss";

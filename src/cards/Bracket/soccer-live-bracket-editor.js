@@ -95,16 +95,23 @@ class SoccerLiveBracketEditor extends LitElement {
   _fetchEntities() {
     if (!this.hass) return;
     // Match by sensor_type too (language-independent), so localized entity_ids
-    // still appear in the dropdowns (#28).
+    // still appear in the dropdowns (#28), and allow competition/cup fixture
+    // sensors (e.g. Taça de Portugal) to be selected directly in Bracket.
     this.entities = soccerEntityIds(this.hass, {
-      sensorTypes: ['bracket'], includes: ['soccerlive_bracket', 'soccer_live_bracket'],
+      sensorTypes: ['bracket', 'match_day', 'team_matches', 'team_matches_mixed', 'all_matches_today', 'cup', 'knockout', 'competition_matches', 'league_matches'],
+      includes: [
+        'soccerlive_bracket', 'soccer_live_bracket', 'quadro_eliminatorio',
+        'soccerlive_all', 'soccer_live_all', 'todos_os_jogos',
+        'taca', 'taça', 'cup', 'copa', 'coppa', 'pokal', 'beker', 'coupe',
+      ],
+      excludes: ['standings', 'classificacao', 'classificação', 'melhores_marcadores', 'scorers', 'top_scorers', 'noticias', 'news'],
     });
     this.standingsEntities = soccerEntityIds(this.hass, {
       sensorTypes: ['standings'], includes: ['soccerlive_standings', 'soccer_live_standings'],
     });
     this.matchesEntities = soccerEntityIds(this.hass, {
-      sensorTypes: ['match_day', 'team_matches', 'team_matches_mixed', 'all_matches_today'],
-      includes: ['soccerlive_all', 'soccer_live_all'],
+      sensorTypes: ['match_day', 'team_matches', 'team_matches_mixed', 'all_matches_today', 'cup', 'knockout', 'competition_matches', 'league_matches'],
+      includes: ['soccerlive_all', 'soccer_live_all', 'todos_os_jogos'],
     });
   }
 
@@ -112,6 +119,10 @@ class SoccerLiveBracketEditor extends LitElement {
     if (!this._config || !this.hass) return html``;
     const cur = this._config.entity || '';
     const inList = cur && this.entities.includes(cur);
+    const curAttrs = cur ? this.hass?.states?.[cur]?.attributes : null;
+    const curMatches = Array.isArray(curAttrs?.matches) ? curAttrs.matches : [];
+    const curComps = [...new Set(curMatches.map(m => m?.league_name || m?.competition_name).filter(v => v && v !== 'N/A'))].sort();
+    const showCompFilter = Boolean(curAttrs?.sensor_type === 'team_matches_mixed' || curComps.length > 1 || this._config.filter_competition);
     return html`
       <div class="card-config">
         <h3>${this._t("editor.sensor")}</h3>
@@ -123,6 +134,15 @@ class SoccerLiveBracketEditor extends LitElement {
           </select>
           <div class="hint" style="margin-top: 4px;">${this._t('editor.hint_bracket_competitions')}</div>
         </div>
+        ${showCompFilter ? html`
+          <div>
+            <label class="field-label">${this._t('editor.competition_filter')}</label>
+            <select data-config-value="filter_competition" @change=${this._selectChanged}>
+              <option value="" ?selected=${!this._config.filter_competition}>${this._t('filter.all')}</option>
+              ${curComps.map(c => html`<option value="${c}" ?selected=${this._config.filter_competition === c}>${c}</option>`)}
+            </select>
+          </div>
+        ` : ''}
 
         <h3>${this._t("editor.settings")}</h3>
         <div>

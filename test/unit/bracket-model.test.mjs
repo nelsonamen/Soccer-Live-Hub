@@ -9,6 +9,8 @@ import {
   sortBracketRounds,
   shouldConnectRounds,
   classifyTieState,
+  extractRawBracketRounds,
+  buildRoundsFromMatches,
 } from '../../src/cards/Bracket/bracket-model.js';
 import { t } from '../../src/i18n.js';
 
@@ -230,4 +232,143 @@ test('Nations League disjoint C/D play-outs are not mislabeled Semifinals and do
   assert.ok(sorted.every(r => formatBracketRoundLabel(r, pt) !== 'Meias-finais'));
   assert.ok(sorted.every(r => formatBracketRoundLabel(r, en) !== 'Semifinals'));
   assert.equal(shouldConnectRounds(sorted[0], sorted[1]), false);
+});
+
+test('Nations League 16 avos-de-final bucket resolves to Quartos de final and keeps Play-offs second', () => {
+  const nlTies16 = Array.from({ length: 16 }, (_, i) => ({
+    team_a: { name: i === 0 ? 'Netherlands' : `TeamA${i}`, abbrev: i === 0 ? 'NED' : `A${i}` },
+    team_b: { name: i === 0 ? 'Portugal' : `TeamB${i}`, abbrev: i === 0 ? 'POR' : `B${i}` },
+  }));
+  const playoutTies = [
+    {
+      team_a: { name: 'Gibraltar', abbrev: 'GIB' },
+      team_b: { name: 'Latvia', abbrev: 'LVA' },
+      leg1: { state: 'post', home_team: 'Gibraltar', away_team: 'Latvia', home_score: 0, away_score: 1 },
+      leg2: { state: 'post', home_team: 'Latvia', away_team: 'Gibraltar', home_score: 1, away_score: 0 },
+      completed: true,
+      winner_team: 'Latvia',
+    },
+  ];
+  const scheduleMatches = [
+    {
+      home_team: 'Netherlands',
+      away_team: 'Portugal',
+      state: 'pre',
+      season_info: 'Quarterfinals',
+      date_iso: '2027-03-27T19:45:00Z',
+    },
+  ];
+
+  const sorted = sortBracketRounds(
+    [
+      { name: '16 avos-de-final', ties: nlTies16 },
+      { name: 'Semifinals', ties: playoutTies },
+    ],
+    { matches: scheduleMatches, competition: 'UEFA Nations League' }
+  );
+
+  assert.equal(sorted.length, 2);
+  assert.equal(formatBracketRoundLabel(sorted[0], pt), 'Quartos de final');
+  assert.equal(formatBracketRoundLabel(sorted[1], pt), 'Play-offs');
+  assert.ok(sorted.every(r => formatBracketRoundLabel(r, pt) !== '16 avos-de-final'));
+});
+
+test('Nations League splits 16-tie bucket cleanly when full schedule provides distinct phases', () => {
+  const ties = [
+    { team_a: { name: 'Netherlands' }, team_b: { name: 'Portugal' } },
+    { team_a: { name: 'Belgium' }, team_b: { name: 'Germany' } },
+    { team_a: { name: 'Cyprus' }, team_b: { name: 'North Macedonia' } },
+    { team_a: { name: 'Belarus' }, team_b: { name: 'Israel' } },
+  ];
+  const matches = [
+    { home_team: 'Netherlands', away_team: 'Portugal', season_info: 'Quarterfinals' },
+    { home_team: 'Belgium', away_team: 'Germany', season_info: 'Quarterfinals' },
+    { home_team: 'Cyprus', away_team: 'North Macedonia', season_info: 'Knockout Playoffs' },
+    { home_team: 'Belarus', away_team: 'Israel', season_info: 'Knockout Playoffs' },
+  ];
+
+  const sorted = sortBracketRounds(
+    [{ name: '16 avos-de-final', ties }],
+    { matches, competition: 'UEFA Nations League' }
+  );
+
+  assert.equal(sorted.length, 2);
+  assert.equal(formatBracketRoundLabel(sorted[0], pt), 'Quartos de final');
+  assert.equal(sorted[0].ties.length, 2);
+  assert.equal(formatBracketRoundLabel(sorted[1], pt), 'Play-offs');
+  assert.equal(sorted[1].ties.length, 2);
+});
+
+test('Taça de Portugal cup round labels and match-based bracket synthesis work across formats', () => {
+  assert.equal(pt(resolveRoundInfo('Ronda 4').key, resolveRoundInfo('Ronda 4').vars), '4ª Eliminatória');
+  assert.equal(pt(resolveRoundInfo('4.ª Eliminatória').key, resolveRoundInfo('4.ª Eliminatória').vars), '4ª Eliminatória');
+  assert.equal(pt(resolveRoundInfo('Fourth Round').key, resolveRoundInfo('Fourth Round').vars), '4ª Eliminatória');
+  assert.equal(pt(resolveRoundInfo('4th Round Proper').key, resolveRoundInfo('4th Round Proper').vars), '4ª Eliminatória');
+  assert.equal(resolveRoundInfo('1/8 final').key, 'round.r16');
+  assert.equal(resolveRoundInfo('64 avos-de-final').key, 'round.r128');
+
+  const raw = extractRawBracketRounds({
+    sensor_type: 'match_day',
+    league_name: 'Taça de Portugal',
+    matches: [
+      {
+        event_id: 'tp-1',
+        home_team: 'Lusitânia Lourosa',
+        away_team: 'FC Porto',
+        state: 'pre',
+        season_info: '4th Round',
+        date_iso: '2026-11-22T20:45:00Z',
+      },
+      {
+        event_id: 'tp-2',
+        home_team: 'Benfica',
+        away_team: 'Estrela',
+        state: 'post',
+        home_score: 1,
+        away_score: 1,
+        home_penalty: 5,
+        away_penalty: 4,
+        season_info: '4th Round',
+        date_iso: '2026-11-21T20:45:00Z',
+      },
+      {
+        event_id: 'tp-sf-1',
+        home_team: 'FC Porto',
+        away_team: 'Sporting CP',
+        state: 'post',
+        home_score: 2,
+        away_score: 1,
+        season_info: 'Semi-finals',
+        date_iso: '2027-02-04T20:00:00Z',
+      },
+      {
+        event_id: 'tp-sf-2',
+        home_team: 'Sporting CP',
+        away_team: 'FC Porto',
+        state: 'pre',
+        season_info: 'Semi-finals',
+        date_iso: '2027-04-08T20:00:00Z',
+      },
+    ],
+  });
+
+  const sorted = sortBracketRounds(raw, { competition: 'Taça de Portugal' });
+  assert.equal(sorted.length, 2);
+  assert.equal(formatBracketRoundLabel(sorted[0], pt), '4ª Eliminatória');
+  assert.equal(sorted[0].ties.length, 2);
+  assert.equal(sorted[0].ties[1].winner_team, 'Benfica');
+  assert.equal(formatBracketRoundLabel(sorted[1], pt), 'Meias-finais');
+  assert.equal(sorted[1].ties.length, 1);
+  assert.ok(sorted[1].ties[0].leg1 && sorted[1].ties[0].leg2);
+
+  // Also test mixed-sensor competition filtering in buildRoundsFromMatches
+  const mixedRounds = buildRoundsFromMatches(
+    [
+      { home_team: 'FC Porto', away_team: 'Benfica', league_name: 'Primeira Liga', season_info: 'Regular Season' },
+      { home_team: 'FC Porto', away_team: 'Braga', league_name: 'Taça de Portugal', season_info: 'Ronda 4' },
+    ],
+    { competition: 'Taça de Portugal', sensorType: 'team_matches_mixed' }
+  );
+  assert.equal(mixedRounds.length, 1);
+  assert.equal(mixedRounds[0].ties[0].team_b.name, 'Braga');
 });

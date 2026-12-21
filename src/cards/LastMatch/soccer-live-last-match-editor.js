@@ -30,8 +30,8 @@ class SoccerLiveLastMatchEditor extends LitElement {
   _fetchEntities() {
     if (!this.hass) return;
     this.entities = soccerEntityIds(this.hass, {
-      sensorTypes: ['last_match', 'team_match', 'team_matches', 'team_matches_mixed'],
-      includes: ['last', 'ultimo', 'último', 'next', 'proximo', 'próximo', 'all', 'todos', 'archive', 'arquivo'],
+      sensorTypes: ['last_match', 'team_match', 'team_matches', 'team_matches_mixed', 'match_day', 'all_matches_today'],
+      includes: ['last', 'ultimo', 'último', 'next', 'proximo', 'próximo', 'all', 'todos', 'jogos', 'archive', 'arquivo'],
       excludes: ['standings', 'classificacao', 'classificação', 'melhores_marcadores', 'scorers', 'top_scorers', 'bracket', 'noticias', 'news'],
     });
   }

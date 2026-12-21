@@ -39,14 +39,15 @@ export function pickLastMatch(attributes, options = {}) {
 
   if (targetComp) {
     const lang = options?.lang || 'en';
+    const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const normTarget = displayCompetitionName(targetComp, lang) || targetComp;
-    const targetKey = normTarget.toLowerCase();
+    const targetKey = fold(normTarget);
 
     const compFiltered = finished.filter(m => {
       const rawComp = m.league_name || m.competition_name || '';
       const mComp = displayCompetitionName(rawComp, lang) || rawComp;
-      const mKey = mComp.toLowerCase();
-      return mKey === targetKey || mKey.includes(targetKey) || targetKey.includes(mKey);
+      const mKey = fold(mComp);
+      return mKey && (mKey === targetKey || mKey.includes(targetKey) || targetKey.includes(mKey));
     });
 
     if (compFiltered.length > 0) {

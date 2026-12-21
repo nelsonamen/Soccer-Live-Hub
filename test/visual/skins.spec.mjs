@@ -368,6 +368,9 @@ test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avo
   });
 
   expect(nlCheck.tabs.some(t => /Meias-finais/i.test(t))).toBe(false);
+  expect(nlCheck.tabs.some(t => /16 avos/i.test(t))).toBe(false);
+  expect(nlCheck.tabs).toContain('Quartos de final');
+  expect(nlCheck.tabs).toContain('Play-offs');
   expect(nlCheck.legValues.length).toBeGreaterThan(0);
   expect(nlCheck.legValues.every(v => v === '-')).toBe(true);
   expect(nlCheck.connectorPaths).toBe(0);
@@ -376,4 +379,113 @@ test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avo
   expect(nlCheck.venuePills).toBe(0);
   expect(nlCheck.bannerText).not.toContain('N/A');
   expect(errors).toEqual([]);
+});
+
+test('Nations League groups sort properly & Taça de Portugal cup match_day sensor renders in Eliminatórias', async ({ page }) => {
+  await page.setViewportSize({ width: 412, height: 800 });
+  const errors = await open(page, { mode: 'hub', appearance: 'ha', ha_theme: '1', lang: 'pt' });
+
+  const check = await page.evaluate(async () => {
+    const bracket = document.createElement('soccer-live-bracket');
+    bracket.setConfig({ entity: 'sensor.test_nl_groups', my_team: 'Portugal' });
+    bracket.hass = {
+      language: 'pt',
+      states: {
+        'sensor.test_nl_groups': {
+          state: 'ok',
+          attributes: {
+            competition_name: 'UEFA Nations League',
+            standings_groups: [
+              {
+                name: 'GROUP A1',
+                standings: [
+                  { rank: 3, team_name: 'Italy', games_played: 6, wins: 3, draws: 1, losses: 2, goal_difference: '+2', points: 10 },
+                  { rank: 2, team_name: 'Belgium', games_played: 6, wins: 4, draws: 0, losses: 2, goal_difference: '+5', points: 12 },
+                  { rank: 4, team_name: 'Türkiye', games_played: 6, wins: 0, draws: 0, losses: 6, goal_difference: '-11', points: 0 },
+                  { rank: 1, team_name: 'France', games_played: 6, wins: 4, draws: 1, losses: 1, goal_difference: '+4', points: 13 },
+                ],
+              },
+              {
+                name: 'GROUP A2',
+                standings: [
+                  { rank: 1, team_name: 'Netherlands', games_played: 6, wins: 3, draws: 2, losses: 1, goal_difference: '+4', points: 11 },
+                  { rank: 2, team_name: 'Greece', games_played: 6, wins: 3, draws: 2, losses: 1, goal_difference: '-4', points: 11 },
+                  { rank: 3, team_name: 'Germany', games_played: 6, wins: 3, draws: 2, losses: 1, goal_difference: '+8', points: 11 },
+                  { rank: 4, team_name: 'Serbia', games_played: 6, wins: 0, draws: 0, losses: 6, goal_difference: '-8', points: 0 },
+                ],
+              },
+            ],
+          },
+        },
+        'sensor.soccer_live_por_taca_portugal': {
+          state: 'ok',
+          attributes: {
+            sensor_type: 'match_day',
+            league_name: 'Taça de Portugal',
+            matches: [
+              {
+                event_id: 'tp-r4-1',
+                home_team: 'Lusitânia Lourosa',
+                away_team: 'FC Porto',
+                state: 'pre',
+                season_info: '4th Round',
+                date_iso: new Date(Date.now() + 2 * 86400000).toISOString(),
+              },
+            ],
+          },
+        },
+      },
+    };
+    document.body.appendChild(bracket);
+    await new Promise(r => setTimeout(r, 120));
+    const blocks = [...bracket.shadowRoot.querySelectorAll('.group-block')];
+    const groupA1Names = [...blocks[0].querySelectorAll('.g-name')].map(n => n.textContent.trim());
+    const groupA2Names = [...blocks[1].querySelectorAll('.g-name')].map(n => n.textContent.trim());
+    bracket.remove();
+
+    const cup = document.createElement('soccer-live-bracket');
+    cup.setConfig({ entity: 'sensor.soccer_live_por_taca_portugal', my_team: 'FC Porto' });
+    cup.hass = bracket.hass;
+    document.body.appendChild(cup);
+    await new Promise(r => setTimeout(r, 120));
+    const cupRoundTitle = cup.shadowRoot.querySelector('.round-col-name')?.textContent.trim() || '';
+    const cupTeams = [...cup.shadowRoot.querySelectorAll('.tname')].map(n => n.textContent.trim());
+    cup.remove();
+
+    return { groupA1Names, groupA2Names, cupRoundTitle, cupTeams };
+  });
+
+  expect(check.groupA1Names).toEqual(['France', 'Belgium', 'Italy', 'Türkiye']);
+  expect(check.groupA2Names).toEqual(['Netherlands', 'Greece', 'Germany', 'Serbia']);
+  expect(check.cupRoundTitle).toBe('4ª Eliminatória');
+  expect(check.cupTeams).toEqual(['Lusitânia Lourosa', 'FC Porto']);
+
+  // Also verify Hub Editor exposes Taça de Portugal match_day sensor in the Bracket editor dropdown
+  const editorErrors = await open(page, { mode: 'editor', lang: 'pt' });
+  await page.waitForFunction(() => Boolean(
+    document.querySelector('soccer-live-hub-editor')?.shadowRoot?.querySelector('select')
+  ));
+  const editorOptions = await page.evaluate(async () => {
+    const editor = document.querySelector('soccer-live-hub-editor');
+    editor.hass = {
+      ...editor.hass,
+      states: {
+        ...editor.hass.states,
+        'sensor.soccer_live_por_taca_portugal': {
+          state: 'ok',
+          attributes: {
+            sensor_type: 'match_day',
+            league_name: 'Taça de Portugal',
+            matches: [],
+          },
+        },
+      },
+    };
+    editor._selectModule(1);
+    await new Promise(r => setTimeout(r, 250));
+    const subEditor = editor.shadowRoot.querySelector('soccer-live-bracket-editor');
+    return [...(subEditor?.shadowRoot?.querySelector('select')?.querySelectorAll('option') || [])].map(o => o.value);
+  });
+  expect(editorOptions).toContain('sensor.soccer_live_por_taca_portugal');
+  expect([...errors, ...editorErrors]).toEqual([]);
 });
