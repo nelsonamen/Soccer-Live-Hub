@@ -17,7 +17,7 @@ if (!window.customCards.some(c => c.type === 'soccer-live-hub')) {
   window.customCards.push({
     type: 'soccer-live-hub',
     name: 'Soccer Live Hub',
-    description: 'Cartão modular de Futebol com placares ao vivo, classificação, último jogo e mais.',
+    description: 'Cartão modular de Futebol com resultados em direto, classificação, último jogo e mais.',
     preview: true,
     documentationURL: 'https://github.com/nelsonamen/Soccer-Live-Hub',
   });
@@ -53,7 +53,7 @@ function loadCardModule(type, kind) {
 }
 
 const CARD_REGISTRY = [
-  { value: 'team',              element: 'soccer-live-team',              editor: 'soccer-live-team-editor',              label: 'Próximo Jogo / Ao Vivo', description: 'Placar ao vivo, relógio, alinhamento e tempo' },
+  { value: 'team',              element: 'soccer-live-team',              editor: 'soccer-live-team-editor',              label: 'Próximo Jogo / Em direto', description: 'Resultado em direto, relógio, alinhamento e tempo' },
   { value: 'standings',         element: 'soccer-live-standings',         editor: 'soccer-live-standings-editor',         label: 'Classificação',          description: 'Tabela classificativa da liga com zonas' },
   { value: 'mini-standings',    element: 'soccer-live-mini-standings',    editor: 'soccer-live-mini-standings-editor',    label: 'Mini Classificação',     description: 'Classificação compacta por grupos ou tabela resumida' },
   { value: 'last-match',        element: 'soccer-live-last-match',        editor: 'soccer-live-last-match-editor',        label: 'Último Jogo',            description: 'Resultado e marcadores do último jogo terminado' },
@@ -393,7 +393,10 @@ class SoccerLiveCardEditor extends LitElement {
       loadCardModule(type, 'editor').then(() => {
         this._syncSubEditor();
       }).catch(err => {
-        container.innerHTML = `<div style="font-size: 12px; color: #ef4444; padding: 8px 0;">${this._t('editor.error_loading_editor')}: ${err}</div>`;
+        const message = document.createElement('div');
+        message.style.cssText = 'font-size:12px;color:#ef4444;padding:8px 0';
+        message.textContent = `${this._t('editor.error_loading_editor')}: ${err}`;
+        container.replaceChildren(message);
       });
       return;
     }
@@ -972,13 +975,16 @@ class SoccerLiveCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (!this._config) return;
     const wrapper = this.querySelector('.soccer-live-hub-wrapper');
     if (wrapper) {
       this._updateHeader(wrapper);
     }
-    for (const [id, child] of this._childElements.entries()) {
-      const mod = this._getModules().find(m => m.id === id);
-      if (mod && child) {
+    const modules = this._getModules();
+    for (const mod of modules) {
+      const child = this._childElements.get(mod.id);
+      // Inactive tabs receive the latest state when mounted again.
+      if (child && this.contains(child)) {
         const resolvedEntity = this._resolveModuleEntity(mod);
         const effectiveTeam = (mod.team && mod.team !== 'Geral') ? mod.team : ((this._config.team && this._config.team !== 'Geral') ? this._config.team : '');
         const effectiveCategory = mod.category || this._getModuleCategory(mod);
@@ -1003,7 +1009,6 @@ class SoccerLiveCard extends HTMLElement {
     }
 
     if (this._tabBar) {
-      const modules = this._getModules();
       const sig = modules.map(m => {
         const ent = this._resolveModuleEntity(m);
         const st = ent && hass?.states?.[ent];
@@ -1137,6 +1142,10 @@ class SoccerLiveCard extends HTMLElement {
     delete cleanConfig._previewCategory;
 
     this._config = cleanConfig;
+    const configuredIds = new Set(this._getModules().map(mod => mod.id));
+    for (const id of this._childElements.keys()) {
+      if (!configuredIds.has(id)) this._childElements.delete(id);
+    }
 
     if (this._isPreviewCard()) {
       // In editor preview: keep current selected module if it still exists in the config
@@ -1210,14 +1219,17 @@ class SoccerLiveCard extends HTMLElement {
     if (!header) {
       header = document.createElement('div');
       header.className = 'soccer-live-card-title';
+      header.style.cssText = 'position:relative;padding:16px 18px 8px;overflow:hidden;';
       wrapper.insertBefore(header, wrapper.firstChild);
     }
 
-    header.style.cssText = 'position:relative;padding:16px 18px 8px;overflow:hidden;';
     const teamLogo = this._getActiveTeamLogo(this._activeTeam);
     const titleText = this._config.title || 'DESPORTO';
     const subtitleText = this._config.subtitle || (this._activeTeam && this._activeTeam !== 'Geral' ? this._activeTeam : 'Futebol');
 
+    const signature = JSON.stringify([teamLogo, titleText, subtitleText]);
+    if (header._hubSignature === signature) return;
+    header._hubSignature = signature;
     header.innerHTML = `
       <div style="position:relative;z-index:2;">
         <div style="font-size: 18px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--primary-text-color);">${escapeHtml(titleText)}</div>
@@ -1235,6 +1247,11 @@ class SoccerLiveCard extends HTMLElement {
     const modules = this._getModules();
     const layout = this._config.layout || 'tabs';
     applySkin(this, this._config);
+    if (!modules.length || layout === 'stack') {
+      this._tabBar = null;
+      this._contentContainer = null;
+      this._lastTabBarSig = null;
+    }
 
     if (!modules.length) {
       this.innerHTML = '';
@@ -1256,7 +1273,6 @@ class SoccerLiveCard extends HTMLElement {
 
     if (layout === 'stack') {
       this.innerHTML = '';
-      this._tabBar = null;
       const stackWrapper = document.createElement('div');
       stackWrapper.className = 'soccer-live-stack-wrapper';
       stackWrapper.style.cssText = 'display:flex;flex-direction:column;gap:12px;';
@@ -1276,8 +1292,6 @@ class SoccerLiveCard extends HTMLElement {
       wrapper.style.cssText = 'border-radius: 20px; overflow: clip; padding: 0; border-top: 4px solid #0284c7;';
       this._applyWrapperTheme(wrapper);
 
-      this._updateHeader(wrapper);
-
       this._tabBar = document.createElement('div');
       this._tabBar.className = 'soccer-live-hub-tab-bar';
       this._tabBar.style.cssText = 'display:flex;flex-direction:column;border-bottom:1px solid var(--divider-color,rgba(0,0,0,0.08));';
@@ -1292,7 +1306,6 @@ class SoccerLiveCard extends HTMLElement {
       const wrapper = this.querySelector('.soccer-live-hub-wrapper');
       if (wrapper) {
         this._applyWrapperTheme(wrapper);
-        this._updateHeader(wrapper);
       }
     }
 
@@ -1305,6 +1318,7 @@ class SoccerLiveCard extends HTMLElement {
       this._activeTeam = teams[0];
     }
     const teamModules = groups.get(this._activeTeam) || [];
+    this._updateHeader(this._tabBar.parentElement);
     this._updateTabBar(cleanModules);
 
     // Choose active module from the filtered team list
@@ -1357,6 +1371,8 @@ class SoccerLiveCard extends HTMLElement {
         const teamLogo = this._config.show_tab_logos !== false ? this._getActiveTeamLogo(team) : null;
 
         const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(isTeamActive));
         btn.style.cssText = `
           background: var(--card-background-color, #ffffff);
           color: var(--primary-text-color);
@@ -1422,6 +1438,8 @@ class SoccerLiveCard extends HTMLElement {
         const catLogo = this._config.show_tab_logos !== false ? this._getCategoryLogo(cat, categoriesMap.get(cat)) : null;
 
         const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(isCatActive));
         btn.style.cssText = `
           background: ${isCatActive ? 'var(--primary-color, #0284c7)' : 'var(--card-background-color, #ffffff)'};
           color: ${isCatActive ? '#ffffff' : 'var(--primary-text-color)'};
@@ -1479,6 +1497,8 @@ class SoccerLiveCard extends HTMLElement {
       for (const mod of categoryModules) {
         const isModActive = mod.id === this._activeModuleId;
         const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-pressed', String(isModActive));
         btn.style.cssText = `
           background: var(--card-background-color, #ffffff);
           color: var(--primary-text-color);
@@ -1494,6 +1514,8 @@ class SoccerLiveCard extends HTMLElement {
           box-shadow: ${isModActive ? '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)' : 'none'};
           transition: all 0.2s ease;
         `;
+        btn.style.maxWidth = '100%';
+        btn.style.overflowWrap = 'anywhere';
         btn.textContent = this._getModuleDisplayTitle(mod);
         btn.addEventListener('click', () => {
           this._activeModuleId = mod.id;
@@ -1651,7 +1673,7 @@ for (const cardType of hubTypes) {
     window.customCards.push({
       type: cardType,
       name: 'Soccer Live Hub',
-      description: 'Cartão modular de Futebol com placares ao vivo, classificação, último jogo e mais.',
+      description: 'Cartão modular de Futebol com resultados em direto, classificação, último jogo e mais.',
       preview: true,
       documentationURL: 'https://github.com/nelsonamen/Soccer-Live-Hub',
     });

@@ -680,3 +680,83 @@ test('editor assigns the corresponding source for all six Hub modules', async ({
   });
   expect(errors).toEqual([]);
 });
+
+test('Hub keeps its header stable and releases removed modules across layout changes', async ({ page }) => {
+  const errors = await open(page, { mode: 'hub' });
+  const result = await page.evaluate(async () => {
+    const hub = document.querySelector('soccer-live-hub');
+    const config = hub._config;
+    const header = hub.querySelector('.soccer-live-card-title');
+    const first = header.firstElementChild;
+    for (let i = 0; i < 20; i++) hub.hass = { ...window.__previewHass };
+    const stable = first === header.firstElementChild;
+    for (let i = 0; i < 20; i++) {
+      hub.setConfig({ ...config, modules: [{ ...config.modules[0], id: 'tmp' + i }] });
+    }
+    const retained = hub._childElements.size;
+    hub.setConfig({ ...config, modules: [] });
+    const empty = hub._childElements.size;
+    hub.setConfig(config);
+    const restored = Boolean(hub.querySelector('soccer-live-bracket'));
+    hub.setConfig({ ...config, layout: 'stack' });
+    const stacked = hub.querySelector('.soccer-live-stack-wrapper').children.length;
+    hub.setConfig({ ...config, title: 'Updated' });
+    return { stable, retained, empty, restored, stacked, title: hub.querySelector('.soccer-live-card-title').textContent.includes('Updated') };
+  });
+  expect(result).toEqual({ stable: true, retained: 1, empty: 0, restored: true, stacked: 2, title: true });
+  expect(errors).toEqual([]);
+});
+
+test('open last-match dialog updates scores and closes on removal', async ({ page }) => {
+  const errors = await open(page);
+  const scores = await page.evaluate(async () => {
+    const card = document.createElement('soccer-live-last-match');
+    card.setConfig({ entity: 'sensor.result', language: 'pt' });
+    const update = async score => {
+      const fixture = { event_id: '42', state: 'post', home_team: 'Alpha', away_team: 'Beta',
+        home_score: score, away_score: 1, date_iso: '2026-04-04T20:00Z' };
+      card.hass = { ...window.__previewHass, states: { 'sensor.result': { state: 'ok', attributes: { matches: [fixture] } } } };
+      await card.updateComplete;
+      return document.querySelector('.lmp-score')?.textContent.trim();
+    };
+    document.body.append(card);
+    card._showDetails = true;
+    const before = await update(2);
+    const after = await update(3);
+    card.remove();
+    return [before, after, !!document.querySelector('.lmp-score')];
+  });
+  expect(scores[0]).toMatch(/^2.*1$/);
+  expect(scores[1]).toMatch(/^3.*1$/);
+  expect(scores[2]).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('live score advances while visible and catches up when reopening an inactive tab', async ({ page }) => {
+  const errors = await open(page, { mode: 'hub', phase: 'live', lang: 'pt' });
+  await page.evaluate(() => {
+    const hub = document.querySelector('soccer-live-hub');
+    hub.setConfig({ ...hub._config, modules: [
+      { id: 'team', type: 'team', title: 'Live', category: 'League', entity: 'sensor.preview_team' },
+      { id: 'table', type: 'standings', title: 'Table', category: 'League', entity: 'sensor.preview_standings' },
+    ] });
+    window.updateScore = home_score => {
+      const hass = window.__previewHass;
+      const entity = hass.states['sensor.preview_team'];
+      const matches = entity.attributes.matches.map((m, i) => i ? m : { ...m, home_score });
+      const state = { ...entity, attributes: { ...entity.attributes, matches } };
+      hub.hass = { ...hass, states: { ...hass.states, 'sensor.preview_team': state } };
+    };
+  });
+  const team = page.locator('soccer-live-team');
+  await page.evaluate(() => window.updateScore('3'));
+  await expect(team).toContainText(/3\s*[-\u2013]\s*1/);
+  const tabs = page.locator('.soccer-live-hub-tab-bar');
+  await tabs.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(team).toHaveCount(0);
+  await page.evaluate(() => window.updateScore('4'));
+  await tabs.getByRole('button', { name: 'Live', exact: true }).click();
+  await expect(team).toContainText(/4\s*[-\u2013]\s*1/);
+  await expect(tabs.getByRole('button', { name: 'Live', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});

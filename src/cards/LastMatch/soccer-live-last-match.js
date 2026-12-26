@@ -42,14 +42,16 @@ class SoccerLiveLastMatchCard extends LitElement {
         OfflineCache.set(this._config.entity, stateObj.attributes);
       }
     }
-    if (changed.has("_showDetails")) {
-      if (this._showDetails) this._renderDetailsPortal();
-      else this._removeDetailsPortal();
+    if (this._showDetails && this.isConnected && (changed.has("_showDetails") || changed.has("hass") || changed.has("_config"))) {
+      this._renderDetailsPortal();
+    } else if (!this._showDetails && this._portal) {
+      this._removeDetailsPortal();
     }
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    this._showDetails = false;
     this._removeDetailsPortal();
   }
 

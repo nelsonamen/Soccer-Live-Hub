@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveLang } from '../../src/i18n.js';
+import { resolveLang, t } from '../../src/i18n.js';
+
+test('European Portuguese football terminology', () => {
+  const keys = ['status.live', 'status.first_half', 'event.shot', 'event.own_goal', 'tab.lineup'];
+  assert.deepEqual(keys.map(key => t(key, 'pt')), ['Em direto', '1.ª parte', 'Remate', 'Autogolo', 'Onze inicial']);
+});
 
 const hass = (sharedLang, locale) => ({
   states: { 'sensor.x': { attributes: { card_defaults: sharedLang ? { language: sharedLang } : {} } } },

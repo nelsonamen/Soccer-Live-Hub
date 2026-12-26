@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.70.1
+
+- Release removed modules, skip updates to inactive tabs and avoid rebuilding unchanged headers.
+- Restore tabs after clearing and reconfiguring the Hub. Refresh open last-match dialogs when results change.
+- Improve European Portuguese football terminology, navigation accessibility and wrapping of long module labels.
+- Update development dependencies to address npm audit findings and add regression tests for live scores, layouts and translations.
+
 ## v3.70.0
 
 - Show undecided opponents and draw alternatives in the knockout tree, list, schedule and next-match banner. Fixtures appear when supplied by the integration.

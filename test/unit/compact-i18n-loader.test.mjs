@@ -44,6 +44,12 @@ test('packed production dictionary matches every original key and language', () 
   }
   const original = load(source);
   const packed = load(compactI18n(source));
+  const variables = value => (value.match(/\{\w+\}/g) || []).sort();
+  for (const [key, english] of Object.entries(original.TRANSLATIONS.en)) {
+    const portuguese = original.TRANSLATIONS.pt[key];
+    assert.ok(portuguese?.trim(), 'Missing Portuguese translation: ' + key);
+    assert.deepEqual(variables(portuguese), variables(english), 'Portuguese placeholders: ' + key);
+  }
   const keys = new Set(Object.values(original.TRANSLATIONS).flatMap(Object.keys));
   for (const lang of [...Object.keys(original.TRANSLATIONS), 'unsupported']) {
     for (const key of [...keys, 'missing.key']) {
