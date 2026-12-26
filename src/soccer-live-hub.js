@@ -66,6 +66,18 @@ function normalizeCardType(cardType) {
   return CARD_TYPE_ALIASES[cardType] || cardType;
 }
 
+function moduleEntity(type, models) {
+  switch (normalizeCardType(type)) {
+    case 'standings':
+    case 'mini-standings': return models.standings_model;
+    case 'last-match': return models.last_match_model;
+    case 'bracket': return models.bracket_model;
+    case 'team':
+    case 'team-form': return models.match_model;
+    default: return '';
+  }
+}
+
 const TYPE_TO_ELEMENT = Object.fromEntries(CARD_REGISTRY.map(c => [c.value, c.element]));
 const LEGACY_ELEMENTS = new Set(CARD_REGISTRY.map(c => c.element));
 const CARD_EDITORS    = Object.fromEntries(CARD_REGISTRY.filter(c => c.editor).map(c => [c.value, c.editor]));
@@ -213,13 +225,8 @@ class SoccerLiveCardEditor extends LitElement {
       standings: 'card.standings',
       'mini-standings': 'card.mini_standings',
       'last-match': 'card.last_match',
-      matches: 'card.matches',
-      scorers: 'card.scorers',
       'team-form': 'card.team_form',
-      countdown: 'card.countdown',
-      'match-center': 'card.match_center',
       bracket: 'card.bracket',
-      'multi-team': 'card.multi_team',
     };
     const key = keyMap[item.value];
     const trans = key ? this._t(key) : null;
@@ -232,25 +239,7 @@ class SoccerLiveCardEditor extends LitElement {
     const title = item ? this._getCardLabel(item) : type;
     const models = discoverSoccerModels(this.hass, this._config) || {};
 
-    let defaultEntity = '';
-    const norm = normalizeCardType(type);
-    if (norm === 'team' || norm === 'countdown' || norm === 'lineup' || norm === 'timeline' || norm === 'match-center' || norm === 'hub') {
-      defaultEntity = models.match_model;
-    } else if (norm === 'standings' || norm === 'mini-standings' || norm === 'race') {
-      defaultEntity = models.standings_model;
-    } else if (norm === 'last-match' || norm === 'archive') {
-      defaultEntity = models.last_match_model;
-    } else if (norm === 'scorers') {
-      defaultEntity = models.scorers_model;
-    } else if (norm === 'news') {
-      defaultEntity = models.news_model;
-    } else if (norm === 'bracket') {
-      defaultEntity = models.bracket_model;
-    } else if (norm === 'club') {
-      defaultEntity = models.club_model;
-    } else if (norm === 'matches' || norm === 'ticker' || norm === 'matchday' || norm === 'minimal') {
-      defaultEntity = models.match_model;
-    }
+    const defaultEntity = moduleEntity(type, models) || '';
 
     const newMod = {
       id: `mod_${Date.now()}`,
@@ -275,25 +264,7 @@ class SoccerLiveCardEditor extends LitElement {
     const newTitle = meta ? this._getCardLabel(meta) : newType;
 
     const models = discoverSoccerModels(this.hass, { ...this._config, team: mod.team || this._config.team }) || {};
-    let defaultEntity = mod.entity || '';
-    const norm = normalizeCardType(newType);
-    if (norm === 'team' || norm === 'countdown' || norm === 'lineup' || norm === 'timeline' || norm === 'match-center' || norm === 'hub') {
-      defaultEntity = models.match_model || defaultEntity;
-    } else if (norm === 'standings' || norm === 'mini-standings' || norm === 'race') {
-      defaultEntity = models.standings_model || defaultEntity;
-    } else if (norm === 'last-match' || norm === 'archive') {
-      defaultEntity = models.last_match_model || defaultEntity;
-    } else if (norm === 'scorers') {
-      defaultEntity = models.scorers_model || defaultEntity;
-    } else if (norm === 'news') {
-      defaultEntity = models.news_model || defaultEntity;
-    } else if (norm === 'bracket') {
-      defaultEntity = models.bracket_model || defaultEntity;
-    } else if (norm === 'club') {
-      defaultEntity = models.club_model || defaultEntity;
-    } else if (norm === 'matches' || norm === 'ticker' || norm === 'matchday' || norm === 'minimal') {
-      defaultEntity = models.match_model || defaultEntity;
-    }
+    const defaultEntity = moduleEntity(newType, models) || mod.entity || '';
 
     const oldMeta = CARD_REGISTRY.find(c => c.value === oldType);
     const oldLabel = oldMeta ? this._getCardLabel(oldMeta) : oldType;
@@ -375,24 +346,7 @@ class SoccerLiveCardEditor extends LitElement {
       const nextMod = { ...mod, team: teamName };
       if (!teamName) delete nextMod.team;
       const models = discoverSoccerModels(this.hass, { ...this._config, team: teamName || this._config.team });
-      const norm = normalizeCardType(mod.type);
-      if (norm === 'team' || norm === 'countdown' || norm === 'lineup' || norm === 'timeline' || norm === 'match-center' || norm === 'hub') {
-        nextMod.entity = models.match_model || mod.entity;
-      } else if (norm === 'standings' || norm === 'mini-standings' || norm === 'race') {
-        nextMod.entity = models.standings_model || mod.entity;
-      } else if (norm === 'last-match' || norm === 'archive') {
-        nextMod.entity = models.last_match_model || mod.entity;
-      } else if (norm === 'scorers') {
-        nextMod.entity = models.scorers_model || mod.entity;
-      } else if (norm === 'news') {
-        nextMod.entity = models.news_model || mod.entity;
-      } else if (norm === 'bracket') {
-        nextMod.entity = models.bracket_model || mod.entity;
-      } else if (norm === 'club') {
-        nextMod.entity = models.club_model || mod.entity;
-      } else if (norm === 'matches' || norm === 'ticker' || norm === 'matchday' || norm === 'minimal') {
-        nextMod.entity = models.match_model || mod.entity;
-      }
+      nextMod.entity = moduleEntity(mod.type, models) || mod.entity;
       return nextMod;
     });
     this._dispatch({ ...this._config, modules });
@@ -662,7 +616,7 @@ class SoccerLiveCardEditor extends LitElement {
             >
           </div>
 
-          ${['team', 'countdown', 'matches', 'ticker', 'match-center', 'hub'].includes(normalizeCardType(selectedMod.type)) ? html`
+          ${normalizeCardType(selectedMod.type) === 'team' ? html`
             <div class="field-group">
               <label class="field-label">${this._t('editor.broadcast_sensor')}</label>
               <ha-entity-picker
@@ -1139,15 +1093,12 @@ class SoccerLiveCard extends HTMLElement {
   }
 
   _resolveModuleEntity(mod) {
-    if (mod.entity && (!this._hass?.states || this._hass.states[mod.entity])) {
-      return mod.entity;
-    }
     if (mod.entity) return mod.entity;
     const teamName = mod.team || this._config?.team || '';
     const type = normalizeCardType(mod.type || 'team');
     const models = discoverSoccerModels(this._hass, { ...this._config, team: teamName }) || {};
 
-    if (['team', 'countdown', 'lineup', 'timeline', 'match-center', 'hub'].includes(type)) {
+    if (type === 'team') {
       if (teamName) {
         for (const [id, st] of Object.entries(this._hass?.states || {})) {
           if (!id.startsWith('sensor.')) continue;
@@ -1158,7 +1109,7 @@ class SoccerLiveCard extends HTMLElement {
           }
         }
       }
-      return models.match_model || mod.entity || '';
+      return models.match_model || '';
     }
 
     if (type === 'last-match') {
@@ -1172,29 +1123,10 @@ class SoccerLiveCard extends HTMLElement {
           }
         }
       }
-      return models.last_match_model || mod.entity || '';
+      return models.last_match_model || '';
     }
 
-    if (['standings', 'mini-standings', 'race'].includes(type)) {
-      return models.standings_model || mod.entity || '';
-    }
-    if (type === 'scorers') {
-      return models.scorers_model || mod.entity || '';
-    }
-    if (type === 'news') {
-      return models.news_model || mod.entity || '';
-    }
-    if (type === 'bracket') {
-      return models.bracket_model || mod.entity || '';
-    }
-    if (type === 'club') {
-      return models.club_model || mod.entity || '';
-    }
-    if (['matches', 'ticker', 'matchday', 'minimal'].includes(type)) {
-      return models.match_model || mod.entity || '';
-    }
-
-    return mod.entity || models.match_model || '';
+    return moduleEntity(type, models) || (!CARD_MODULES[type] && models.match_model) || '';
   }
 
   setConfig(config) {

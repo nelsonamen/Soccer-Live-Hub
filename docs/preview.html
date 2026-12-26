@@ -316,39 +316,6 @@
       venue: "A Very Long Stadium Name With City And Country For Layout Checks",
     };
 
-    const emptyAttrs = {
-      sensor_type: "team_matches_mixed",
-      api_status: "ok",
-      config_entry_id: "preview-netherlands",
-      team_name: "No fixtures",
-      team_logo: "",
-      league_name: "Preview Empty State",
-      league_logo: "",
-      league_info: [{ name: "Preview Empty State", abbreviation: "EMPTY", logo_href: "" }],
-      matches: [],
-      previous_matches: [],
-      upcoming_matches: [],
-      total_matches: 0,
-      live_matches_count: 0,
-      upcoming_matches_count: 0,
-      finished_matches_count: 0,
-      request_count: 1,
-      last_successful_update: "22-06-2026 12:00",
-      standings_groups: [],
-      scorers: [],
-      articles: [],
-      commentary: [],
-      rounds: [],
-    };
-
-    const unavailableAttrs = {
-      ...emptyAttrs,
-      sensor_type: "team_match",
-      api_status: "error",
-      team_name: "Unavailable sensor",
-      last_error: "Preview: integration did not return data",
-    };
-
     const attrs = {
       sensor_type: "team_matches_mixed",
       config_entry_id: "preview-netherlands",
@@ -553,56 +520,14 @@
       finished_matches_count: 0,
     };
 
-    const noLiveAttrs = {
-      ...attrs,
-      matches: [upcoming, done],
-      live_matches_count: 0,
-      upcoming_matches_count: 1,
-      finished_matches_count: 1,
-    };
-
-    const clubAttrs = {
-      team_name: "Feyenoord",
-      club: {
-        profile: { name: "Feyenoord", logo: logo(449), founded: 1908, country: "Netherlands", venue: "Stadion Feijenoord", venue_city: "Rotterdam" },
-        coach: "B. Priske",
-        field_sources: { coach: { provider: "manual", provider_value: "R. van Persie", value: "B. Priske", overridden: true } },
-        source_conflicts: [{ field: "coach", selected: "B. Priske", provider: "api_football", provider_value: "R. van Persie" }],
-        squad: [
-          { name: "T. Wellenreuther", number: 1, position: "Goalkeeper", age: 29 },
-          { name: "G. Trauner", number: 4, position: "Defender", age: 34 },
-          { name: "D. Hancko", number: 33, position: "Defender", age: 28 },
-          { name: "Q. Timber", number: 20, position: "Midfielder", age: 23 },
-          { name: "M. Hwang", number: 18, position: "Midfielder", age: 26 },
-          { name: "S. Gimenez", number: 29, position: "Attacker", age: 25 },
-          { name: "I. Paixao", number: 7, position: "Attacker", age: 25 },
-        ],
-        transfers: [
-          { player: "L. Sauer", date: "2025-07-01", type: "€ 6M", from: "Salzburg", to: "Feyenoord", direction: "in" },
-          { player: "M. Wieffer", date: "2024-07-15", type: "€ 30M", from: "Feyenoord", to: "Brighton", direction: "out" },
-          { player: "J. Bueno", date: "2024-08-20", type: "Loan", from: "Feyenoord", to: "Southampton", direction: "out" },
-        ],
-      },
-    };
-
     const states = {
       "sensor.preview_team": { state: "Netherlands", attributes: attrs },
-      "sensor.preview_club": { state: "Feyenoord", attributes: clubAttrs },
-      "sensor.preview_matches": { state: "3", attributes: attrs },
       "sensor.preview_standings": { state: "FIFA World Cup", attributes: attrs },
-      "sensor.preview_scorers": { state: "FIFA World Cup", attributes: attrs },
-      "sensor.preview_news": { state: "2", attributes: attrs },
       "sensor.preview_bracket": { state: "FIFA World Cup", attributes: attrs },
       "sensor.preview_bracket_wk": { state: "FIFA World Cup 2026", attributes: bracketWkAttrs },
       "sensor.preview_bracket_matches": { state: "5", attributes: bracketMatchesAttrs },
       "sensor.preview_bracket_groups": { state: "FIFA World Cup", attributes: bracketGroupsAttrs },
-      "sensor.preview_commentary": { state: "live", attributes: attrs },
-      "sensor.preview_diagnostics": { state: "ok", attributes: attrs },
-      "sensor.preview_setup_status": { state: "ready", attributes: { config_entry_id: "preview-netherlands", configured_entities: 4, entities_with_data: 4 } },
-      "sensor.preview_empty": { state: "0", attributes: emptyAttrs },
-      "sensor.preview_unavailable": { state: "unavailable", attributes: unavailableAttrs },
       "sensor.preview_missing_logos": { state: "long names", attributes: longNameAttrs },
-      "sensor.preview_live_empty": { state: "2", attributes: noLiveAttrs }
     };
 
     const cards = [

@@ -2,21 +2,7 @@
  * Smoke tests for i18n date utilities.
  * Run with: node scripts/smoke-i18n.mjs
  */
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-
-// Inline minimal implementations extracted from src/i18n.js for node-only testing
-// (avoids bundling the full LitElement dependency chain)
-function parseMatchDate(dateStr) {
-  if (!dateStr || dateStr === "N/A") return null;
-  const m = String(dateStr).match(/^(\d{2})[-/](\d{2})[-/](\d{4})(?:\s+(\d{2}):(\d{2}))?/);
-  if (m) {
-    const date = new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
-    return Number.isFinite(date.getTime()) ? date : null;
-  }
-  const iso = new Date(dateStr);
-  return Number.isFinite(iso.getTime()) ? iso : null;
-}
+import { parseMatchDate } from '../src/i18n.js';
 
 const cases = [
   // custom ESPN format (DD-MM-YYYY HH:MM)
@@ -52,7 +38,6 @@ for (const c of cases) {
     failed++;
     continue;
   }
-  const utc = new Date(Date.UTC(result.getFullYear(), result.getMonth(), result.getDate()));
   const yOk = result.getFullYear() === c.expectYear;
   const mOk = result.getMonth() === c.expectMonth;
   const dOk = result.getDate() === c.expectDay;

@@ -37,24 +37,18 @@ test('keeps missing translations as fallback slots', () => {
   assert.match(packed, /if \(token == null\) token = TRANSLATIONS\.en\[index\]/);
 });
 
-test('packed production translations preserve localization and English fallback', () => {
+test('packed production dictionary matches every original key and language', () => {
   const source = readFileSync(new URL('../../src/i18n.js', import.meta.url), 'utf8');
-  const packed = compactI18n(source).replaceAll('export ', '');
-  const context = {};
-  vm.runInNewContext(
-    `${packed};globalThis.results=[
-      t('archive.clear','nl'),
-      t('archive.clear','de'),
-      t('archive.clear','fr'),
-      t('club.cache_note','it'),
-      t('missing.key','nl')
-    ];`,
-    context,
-  );
-  assert.deepEqual(
-    Array.from(context.results),
-    // club.cache_note is now fully localized (all 7 languages); an entirely
-    // unknown key still falls back to the key itself.
-    ['Wissen', 'Löschen', 'Effacer', 'I dati del club si aggiornano circa una volta al giorno', 'missing.key'],
-  );
+  function load(code) {
+    return vm.runInNewContext(code.replaceAll('export ', '') + '\n;({ t, TRANSLATIONS })');
+  }
+  const original = load(source);
+  const packed = load(compactI18n(source));
+  const keys = new Set(Object.values(original.TRANSLATIONS).flatMap(Object.keys));
+  for (const lang of [...Object.keys(original.TRANSLATIONS), 'unsupported']) {
+    for (const key of [...keys, 'missing.key']) {
+      assert.equal(packed.t(key, lang), original.t(key, lang), lang + ': ' + key);
+    }
+    assert.equal(packed.t('group.label', lang, { group: 'A' }), original.t('group.label', lang, { group: 'A' }));
+  }
 });

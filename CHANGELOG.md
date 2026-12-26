@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.70.0
+
+- Show undecided opponents and draw alternatives in the knockout tree, list, schedule and next-match banner. Fixtures appear when supplied by the integration.
+- Keep unresolved matches separate and suppress provisional scores and winner indicators until participants are known.
+- Share sensor selection across the six supported module types in the editor.
+- Reduce the download size by removing obsolete translations and packing repeated translations during the build.
+- Remove unused legacy modules and sample data. Existing Hub configurations require no changes.
+
 ## v3.69.0
 
 - Separate knockout rounds from parallel play-offs using dated fixtures and season boundaries.

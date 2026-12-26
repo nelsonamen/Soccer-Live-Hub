@@ -653,3 +653,30 @@ test('unconfirmed draw slots render in list, tree, schedule and next-match banne
   expect(result.confirmed).toContain('ECH');
   expect(errors).toEqual([]);
 });
+
+test('editor assigns the corresponding source for all six Hub modules', async ({ page }) => {
+  const errors = await open(page, { mode: 'editor', lang: 'pt' });
+  const result = await page.evaluate(() => {
+    const editor = document.createElement('soccer-live-hub-editor');
+    editor.hass = { ...window.__previewHass, states: {} };
+    editor.setConfig({
+      type: 'custom:soccer-live-hub', modules: [], language: 'pt',
+      match_model: 'sensor.team', standings_model: 'sensor.table',
+      last_match_model: 'sensor.last', bracket_model: 'sensor.cup',
+    });
+    const output = {};
+    editor.addEventListener('config-changed', e => {
+      const mod = e.detail.config.modules.at(-1);
+      output[mod.type] = mod.entity;
+    });
+    for (const type of ['team', 'last-match', 'team-form', 'standings', 'mini-standings', 'bracket']) {
+      editor._addModule(type);
+    }
+    return output;
+  });
+  expect(result).toEqual({
+    team: 'sensor.team', 'last-match': 'sensor.last', 'team-form': 'sensor.team',
+    standings: 'sensor.table', 'mini-standings': 'sensor.table', bracket: 'sensor.cup',
+  });
+  expect(errors).toEqual([]);
+});

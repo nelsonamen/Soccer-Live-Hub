@@ -205,16 +205,13 @@ export function discoverSoccerModels(hass, config = {}) {
   const models = {
     match_model: config.match_model || config.entity || '',
     standings_model: config.standings_model || config.standings_entity || '',
-    scorers_model: config.scorers_model || '',
     last_match_model: config.last_match_model || '',
-    news_model: config.news_model || '',
     bracket_model: config.bracket_model || '',
-    club_model: config.club_model || '',
   };
 
   if (!hass?.states) return models;
 
-  const baseEntity = config.match_model || config.entity || config.club_model || '';
+  const baseEntity = config.match_model || config.entity || '';
   const baseState = baseEntity ? hass.states[baseEntity] : null;
   const teamName = config.team || baseState?.attributes?.team_name || baseState?.attributes?.team || '';
   const leagueName = baseState?.attributes?.league_id || baseState?.attributes?.league || '';
