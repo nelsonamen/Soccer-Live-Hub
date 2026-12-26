@@ -16,6 +16,7 @@ import {
 } from '../shared-match-result.js';
 import { formatGroupLabel, localizeTeamName } from '../shared-localization.js';
 import {
+  drawSlot,
   resolveRoundInfo,
   formatBracketRoundLabel,
   sortBracketRounds,
@@ -113,6 +114,13 @@ class SoccerLiveBracketCard extends LitElement {
     return localizeTeamName(name, this._lang());
   }
 
+  _slotLabel(label) {
+    if (!label) return this._t('bracket.pending_team');
+    const options = label.split(/\s*\/\s*|\s+(?:or|ou|vs\.?)\s+/i);
+    if (options.length > 1) return options.map(name => this._teamLabel(name)).join(' / ');
+    return this._t('bracket.winner_of') + ' ' + label;
+  }
+
   _formatDate(iso, forceYear = false) {
     if (!iso) return '';
     const d = parseMatchDate(iso);
@@ -152,7 +160,7 @@ class SoccerLiveBracketCard extends LitElement {
   }
 
   _matchesMyTeam(name) {
-    if (!this._myTeam || !name) return false;
+    if (!this._myTeam || !name || drawSlot(name) !== null) return false;
     return teamMatchesName(name, this._myTeam);
   }
 
@@ -253,23 +261,26 @@ class SoccerLiveBracketCard extends LitElement {
     });
     const next = candidates[0];
     if (!next) return '';
-    const isLive = next.state === 'in';
+    const homeSlot = drawSlot(next.home_team);
+    const awaySlot = drawSlot(next.away_team);
+    const isLive = next.state === 'in' && homeSlot === null && awaySlot === null;
     const round = (next.season_info && next.season_info !== 'N/A') ? this._formatSeasonInfo(next.season_info) : '';
     const hourUnit = this._lang() === 'nl' ? 'u' : 'h';
     return html`
       <div class="my-next-banner ${isLive ? 'live' : ''}">
         <div class="mnb-teams">
-          ${next.home_logo && next.home_logo !== 'N/A' ? html`<img src="${next.home_logo}" class="mnb-logo">` : ''}
-          <span class="mnb-name">${this._teamLabel(next.home_team)}</span>
+          ${homeSlot === null && next.home_logo && next.home_logo !== 'N/A' ? html`<img src="${next.home_logo}" class="mnb-logo">` : ''}
+          <span class="mnb-name" data-slot=${homeSlot === null ? nothing : ''}>${homeSlot === null ? this._teamLabel(next.home_team) : this._slotLabel(homeSlot)}</span>
           ${isLive
             ? html`<span class="mnb-score">${scoreText(next.home_score)} – ${scoreText(next.away_score)}</span>`
             : html`<span class="mnb-vs">${this._t('match.vs')}</span>`}
-          <span class="mnb-name away">${this._teamLabel(next.away_team)}</span>
-          ${next.away_logo && next.away_logo !== 'N/A' ? html`<img src="${next.away_logo}" class="mnb-logo">` : ''}
+          <span class="mnb-name away" data-slot=${awaySlot === null ? nothing : ''}>${awaySlot === null ? this._teamLabel(next.away_team) : this._slotLabel(awaySlot)}</span>
+          ${awaySlot === null && next.away_logo && next.away_logo !== 'N/A' ? html`<img src="${next.away_logo}" class="mnb-logo">` : ''}
         </div>
         <div class="mnb-meta">
           ${round ? html`<span class="mnb-round-tag">${round}</span>` : ''}
           ${!isLive && this._matchDate(next) ? (() => {
+            if (next.time_tbd) return html`<span class="mnb-date">${this._formatDate(this._matchDate(next))}</span>`;
             const diff = (matchTimestamp(next) || 0) - now;
             if (diff > 0 && diff < 24 * 3600 * 1000) {
               const h = Math.floor(diff / 3600000);
@@ -297,7 +308,7 @@ class SoccerLiveBracketCard extends LitElement {
     // Base filter: hide ESPN placeholder dates (post=must be past, pre=within 210 days)
     const relevant = matches.filter(m => {
       const d = matchTimestamp(m);
-      if (d === null) return false;
+      if (d === null) return drawSlot(m.home_team) !== null || drawSlot(m.away_team) !== null;
       if (m.state === 'in') return true;
       if (m.state === 'post') return d <= now;
       return d >= minPreTs && d <= maxFuture;
@@ -367,15 +378,18 @@ class SoccerLiveBracketCard extends LitElement {
             <div class="sched-day-label">
               ${dayLogo ? html`<img class="sched-comp-logo" src="${dayLogo}" alt="" @error=${e => e.target.style.display='none'}>` : ''}
               ${(ms[0].season_info && ms[0].season_info !== 'N/A') ? (() => { const r = this._formatSeasonInfo(ms[0].season_info); return r ? html`<span class="sched-round-chip">${r}</span>` : ''; })() : ''}
-              <span>${this._formatDate(this._matchDate(ms[0]))}</span>
+              <span>${this._formatDate(this._matchDate(ms[0])) || this._t('bracket.tbd')}</span>
             </div>
             <div class="sched-matches">
               ${ms.map(m => {
                 const outcome = resolveMatchOutcome(m);
-                const isLive = outcome.isLive;
-                const isDone = outcome.completed;
-                const homeName = m.home_team ? this._teamLabel(m.home_team) : this._t('bracket.tbd');
-                const awayName = m.away_team ? this._teamLabel(m.away_team) : this._t('bracket.tbd');
+                const homeSlot = drawSlot(m.home_team);
+                const awaySlot = drawSlot(m.away_team);
+                const confirmed = homeSlot === null && awaySlot === null;
+                const isLive = confirmed && outcome.isLive;
+                const isDone = confirmed && outcome.completed;
+                const homeName = homeSlot === null ? this._teamLabel(m.home_team) : this._slotLabel(homeSlot);
+                const awayName = awaySlot === null ? this._teamLabel(m.away_team) : this._slotLabel(awaySlot);
                 const matchMyTeam = this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team);
                 const penSuffix = outcome.penHome !== null && outcome.penAway !== null
                   ? ` (${outcome.penHome}-${outcome.penAway} ${this._t('status.pen_short')})`
@@ -386,12 +400,12 @@ class SoccerLiveBracketCard extends LitElement {
                       : '';
                 const scoreOrTime = (isDone || isLive)
                   ? `${scoreText(outcome.homeScore ?? m.home_score, '-')} – ${scoreText(outcome.awayScore ?? m.away_score, '-')}${penSuffix}`
-                  : this._formatTime(this._matchDate(m));
+                  : m.time_tbd || !this._matchDate(m) ? this._t('bracket.tbd') : this._formatTime(this._matchDate(m));
                 return html`
                   <div class="sched-match ${isLive ? 'live' : ''} ${isDone ? 'done' : ''} ${matchMyTeam && this._myTeam ? 'my-team' : ''}">
                     <div class="sched-team">
-                      ${m.home_logo ? html`<img class="sched-logo" src="${m.home_logo}" alt="">` : ''}
-                      <span class="sched-name">${homeName}</span>
+                      ${homeSlot === null && m.home_logo ? html`<img class="sched-logo" src="${m.home_logo}" alt="">` : ''}
+                      <span class="sched-name" data-slot=${homeSlot === null ? nothing : ''}>${homeName}</span>
                     </div>
                     <div class="sched-score">
                       ${isLive ? html`<span class="dot"></span>` : ''}
@@ -399,8 +413,8 @@ class SoccerLiveBracketCard extends LitElement {
                       ${isLive && m.clock ? html`<span class="sched-clock">${m.clock}'</span>` : ''}
                     </div>
                     <div class="sched-team away">
-                      ${m.away_logo ? html`<img class="sched-logo" src="${m.away_logo}" alt="">` : ''}
-                      <span class="sched-name">${awayName}</span>
+                      ${awaySlot === null && m.away_logo ? html`<img class="sched-logo" src="${m.away_logo}" alt="">` : ''}
+                      <span class="sched-name" data-slot=${awaySlot === null ? nothing : ''}>${awayName}</span>
                     </div>
                   </div>
                 `;
@@ -451,7 +465,7 @@ class SoccerLiveBracketCard extends LitElement {
     const formatHeadDate = () => {
       if (!tieDate) return '';
       const dStr = this._formatDate(tieDate);
-      if (!isTwoLegs && !anyPlayed) {
+      if (!isTwoLegs && !anyPlayed && !single?.time_tbd) {
         const parsed = parseMatchDate(tieDate);
         if (parsed && (parsed.getHours() !== 0 || parsed.getMinutes() !== 0)) {
           const tStr = this._formatTime(tieDate);
@@ -473,21 +487,21 @@ class SoccerLiveBracketCard extends LitElement {
     const hasLogoA = Boolean(a.logo && a.logo !== 'N/A');
     const hasLogoB = Boolean(b.logo && b.logo !== 'N/A');
     const alignLogos = hasLogoA || hasLogoB;
-    const showPendingFoot = isPending && (!a.name || !b.name || !headDate);
+    const showPendingFoot = isPending && !headDate && !tie.pendingParticipants;
     const hasMyBadge = Boolean(completed && hasMyTeam && (winnerName || hasPenalties));
     const hasFoot = isLive || (aggregate && anyPlayed) || showTiedAgg || showPendingFoot || hasMyBadge;
     const cleanStr = (v) => (v && v !== 'N/A' && v !== 'Unknown' ? v : '');
 
     const renderTeamRow = (team, hasLogo, isWinner, isLoser, singleScore, leg1Score, leg2Score, penScore) => {
-      const displayName = cleanStr(team.abbrev) || (cleanStr(team.name) ? this._teamLabel(team.name) : this._t('bracket.tbd'));
-      const fullTitle = cleanStr(team.name) ? this._teamLabel(team.name) : '';
+      const fullTitle = team.drawLabel != null ? this._slotLabel(team.drawLabel) : this._teamLabel(team.name);
+      const displayName = cleanStr(team.abbrev) || fullTitle;
       return html`
       <div class="tie-row ${isWinner ? 'winner' : ''} ${isLoser ? 'loser' : ''}">
         <div class="team-brand">
           ${hasLogo
             ? html`<img src="${team.logo}" alt="${fullTitle}" @error=${e => { e.target.style.visibility = 'hidden'; }} />`
             : alignLogos ? html`<span class="tlogo-ph" aria-hidden="true"></span>` : ''}
-          <span class="tname" title="${fullTitle}">${displayName}</span>
+          <span class="tname" data-slot=${team.drawLabel != null ? '' : nothing} title="${fullTitle}">${displayName}</span>
         </div>
         ${showScoreBoxes || isWinner ? html`
           <span class="legs">
@@ -591,12 +605,12 @@ class SoccerLiveBracketCard extends LitElement {
         }) : null}>
         <div class="mini-team ${isAW ? 'winner' : ''} ${isBW ? 'loser' : ''}">
           ${a.logo && a.logo !== 'N/A' ? html`<img src="${a.logo}" alt="${this._teamLabel(a.name)}" />` : html`<div class="logo-ph"></div>`}
-          <span class="abbr">${abbrA}</span>
+          <span class="abbr" data-slot=${a.drawLabel != null ? '' : nothing}>${a.drawLabel != null ? this._slotLabel(a.drawLabel) : abbrA}</span>
           <span class="agg-num">${aAgg !== null ? aAgg : '-'}</span>
         </div>
         <div class="mini-team ${isBW ? 'winner' : ''} ${isAW ? 'loser' : ''}">
           ${b.logo && b.logo !== 'N/A' ? html`<img src="${b.logo}" alt="${this._teamLabel(b.name)}" />` : html`<div class="logo-ph"></div>`}
-          <span class="abbr">${abbrB}</span>
+          <span class="abbr" data-slot=${b.drawLabel != null ? '' : nothing}>${b.drawLabel != null ? this._slotLabel(b.drawLabel) : abbrB}</span>
           <span class="agg-num">${bAgg !== null ? bAgg : '-'}</span>
         </div>
         ${isLive ? html`
@@ -1966,6 +1980,13 @@ class SoccerLiveBracketCard extends LitElement {
         overflow: hidden;
         text-overflow: ellipsis;
         letter-spacing: -0.01em;
+      }
+      .sched-name[data-slot], .mnb-name[data-slot],
+      .mini-team .abbr[data-slot], .tie-row .tname[data-slot] {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        color: var(--cl-text-2);
+        font-weight: 500;
       }
       .mini-team .agg-num {
         font-size: 12px;

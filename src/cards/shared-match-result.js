@@ -563,6 +563,16 @@ function hasLegData(leg) {
  * tree mini-ties, and winner/badge logic.
  */
 export function resolveTieOutcome(tie) {
+  if (tie?.pendingParticipants) {
+    return {
+      isTwoLegs: Boolean(tie.leg2 || Number(tie.legs) === 2),
+      isLive: false, isPending: true, isPostponed: false, completed: false,
+      anyPlayed: false, statusCode: 'PRE', aSingle: null, bSingle: null,
+      aL1: null, aL2: null, bL1: null, bL2: null, aPen: null, bPen: null,
+      hasPenScores: false, hasPenalties: false, aggregate: null, showScoreBoxes: false,
+      showTiedAgg: false, winnerSide: null, winnerName: null,
+    };
+  }
   const a = tie?.team_a || {};
   const b = tie?.team_b || {};
   const leg1 = hasLegData(tie?.leg1) ? tie.leg1 : null;

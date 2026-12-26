@@ -462,7 +462,7 @@ function separateDisjointTracks(rounds) {
 
     // Disjoint "Semifinals" with no shared teams against populated earlier main rounds
     // (e.g. C/D play-offs or previous-edition fixtures finished before Quarterfinals).
-    if (info.key === 'round.semifinals' && ties.length > 0) {
+    if (info.key === 'round.semifinals' && ties.length > 0 && !ties.some(t => t.pendingParticipants)) {
       const earlierMain = mainWithTeams.filter(r => r !== round && getBracketRoundRank(r) < 50);
       const disjointFromEarlier = earlierMain.length > 0 && !earlierMain.some(r => roundsShareTeams(r.ties, ties));
       const roundTs = roundEarliestTimestamp(round);
@@ -611,16 +611,44 @@ function cleanAsset(v) {
   return (v && v !== 'N/A' && v !== 'Unknown') ? v : '';
 }
 
+// Draw slots are labels, never team identities or evidence of qualification.
+export function drawSlot(value) {
+  const raw = String(value ?? '').trim();
+  if (SENTINEL_VALUES.has(raw.toLowerCase()) ||
+      /^(?:[-–—?]+|t\.?b\.?[adc]\.?|to be (?:decided|determined|confirmed|announced)|a definir|por definir|a determinar|indefinido|desconhecido|n\.n\.|tbd\s*\d+)$/i.test(raw)) return '';
+  const winner = raw.match(/^(?:winner(?: of)?|vencedor(?: d[eo])?)\s*[: ]\s*(.+)$/i);
+  if (winner) return winner[1];
+  // An unspaced slash can be part of a club's official name.
+  if (/\s(?:\/|or|ou|vs\.?)\s/i.test(raw)) return raw;
+  return null;
+}
+
+function normalizeDrawTie(tie) {
+  const game = tie.single || tie.leg1 || tie;
+  const participant = (team, side) => {
+    const ref = typeof team === 'string' ? { name: team } : team || {};
+    const name = ref.name || game[side + '_team'] || '';
+    const slot = drawSlot(name);
+    if (slot === null) return { ...ref, name };
+    if (!name && ref.abbrev && drawSlot(ref.abbrev) === null) return ref;
+    return { name: '', drawLabel: slot };
+  };
+  const team_a = participant(tie.team_a, 'home');
+  const team_b = participant(tie.team_b, 'away');
+  if (team_a.drawLabel == null && team_b.drawLabel == null) return { ...tie, team_a, team_b };
+  return { ...tie, team_a, team_b, pendingParticipants: true, completed: false, winner_team: null };
+}
+
 function normalizeTieItem(item) {
   if (!item || typeof item !== 'object') return null;
-  if (item.team_a || item.team_b || item.leg1 || item.leg2 || item.single) return item;
-  if (!item.home_team && !item.away_team) return null;
+  if ('team_a' in item || 'team_b' in item || item.leg1 || item.leg2 || item.single) return normalizeDrawTie(item);
+  if (!item.home_team && !item.away_team && !item.event_id && !item.is_tbd && !item.date_iso && !item.date) return null;
   return matchToTie(item);
 }
 
 function matchToTie(m) {
   const outcome = resolveMatchOutcome(m);
-  return {
+  return normalizeDrawTie({
     team_a: { id: m.home_id ?? m.home_team_id, name: m.home_team || '', abbrev: cleanAsset(m.home_abbrev), logo: cleanAsset(m.home_logo) },
     team_b: { id: m.away_id ?? m.away_team_id, name: m.away_team || '', abbrev: cleanAsset(m.away_abbrev), logo: cleanAsset(m.away_logo) },
     single: m,
@@ -629,7 +657,7 @@ function matchToTie(m) {
     division: extractDivisionLabel(m.group || m.season_info || m.division || '') || undefined,
     winner_team: outcome.winnerName || null,
     completed: outcome.completed || isFinishedMatch(m),
-  };
+  });
 }
 
 function twoLegsToTie(m1, m2) {
@@ -659,7 +687,8 @@ function twoLegsToTie(m1, m2) {
 export function buildRoundsFromMatches(matches, options = {}) {
   const seasonCtx = options.seasonContext || null;
   const scoped = seasonCtx ? filterItemsByContext(matches, seasonCtx) : (Array.isArray(matches) ? matches : []);
-  const list = scoped.filter(m => m && (m.home_team || m.away_team));
+  const list = scoped.filter(m => m && (m.home_team || m.away_team ||
+    ((m.event_id || m.date_iso || m.date || m.is_tbd) && (m.season_info || m.group || m.round || m.stage))));
   if (!list.length) return [];
 
   const seenIds = new Set();
@@ -667,7 +696,9 @@ export function buildRoundsFromMatches(matches, options = {}) {
   for (const m of list) {
     const key = m.event_id != null && m.event_id !== ''
       ? `id:${m.event_id}`
-      : `${m.date_iso || m.date || ''}:${normalizeSlug(m.home_team)}:${normalizeSlug(m.away_team)}`;
+      : drawSlot(m.home_team) !== null || drawSlot(m.away_team) !== null
+        ? m
+        : `${m.date_iso || m.date || ''}:${normalizeSlug(m.home_team)}:${normalizeSlug(m.away_team)}`;
     if (seenIds.has(key)) continue;
     seenIds.add(key);
     deduped.push(m);
@@ -710,6 +741,10 @@ export function buildRoundsFromMatches(matches, options = {}) {
     const sortedMatches = [...rMatches].sort((a, b) => (matchTimestamp(a) || 0) - (matchTimestamp(b) || 0));
     const pairBuckets = new Map();
     for (const m of sortedMatches) {
+      if (drawSlot(m.home_team) !== null || drawSlot(m.away_team) !== null) {
+        pairBuckets.set(m, [m]);
+        continue;
+      }
       const seasonPart = m.season_id || seasonCtx?.seasonId || seasonCtx?.seasonKey ||
         (seasonCtx?.seasonWindow ? seasonCtx.seasonWindow.startTs : extractSeasonKey(m.season || m.date_iso || m.date || ''));
       const competition = m.competition_id ?? m.league_id ?? m.competition_code ?? normalizeSlug(m.league_name);

@@ -606,3 +606,50 @@ test('documentation preview renders all six modules and switches appearance', as
   }
   expect(errors).toEqual([]);
 });
+
+test('unconfirmed draw slots render in list, tree, schedule and next-match banner', async ({ page }) => {
+  const errors = await open(page);
+  await page.setViewportSize({ width: 375, height: 900 });
+  const result = await page.evaluate(async () => {
+    const card = document.createElement('soccer-live-bracket');
+    const config = { entity: 'sensor.draw', my_team: 'Alpha', language: 'pt', style: 'list' };
+    const game = { date_iso: new Date(Date.now() + 86400000).toISOString(), state: 'pre',
+      home_team: 'Alpha', away_team: 'TBD', away_logo: 'wrong.png', time_tbd: true,
+      home_score: 0, away_score: 0, season_info: 'quarterfinals' };
+    const matches = [game, { ...game, home_team: 'Bravo', away_team: 'Charlie / Delta' },
+      { ...game, home_team: 'Winner of QF 1', away_team: 'Unknown', season_info: 'semifinals' }];
+    const update = games => {
+      card.hass = { ...window.__previewHass, states: { 'sensor.draw': { state: 'ok', attributes: { matches: games } } } };
+    };
+    card.setConfig(config);
+    update(matches);
+    document.querySelector('#target').replaceChildren(card);
+    await card.updateComplete;
+    const root = card.shadowRoot;
+    const texts = sel => [...root.querySelectorAll(sel)].map(e => e.textContent.trim());
+    const list = texts('.tie-row [data-slot]');
+    const banner = texts('.mnb-name');
+    const invalid = root.querySelectorAll('.winner-arrow, .leg, img[src="wrong.png"]').length;
+    root.querySelector('.bracket-tab:last-child').click();
+    await card.updateComplete;
+    const schedule = texts('.sched-name');
+    root.querySelector('.bracket-tab').click();
+    card.setConfig({ ...config, style: 'tree' });
+    await card.updateComplete;
+    const tree = texts('.mini-team [data-slot]');
+    const clipped = [...root.querySelectorAll('.mini-team [data-slot]')].some(el => el.scrollWidth > el.clientWidth + 1);
+    update([{ ...game, away_team: 'Echo', away_abbrev: 'ECH', away_logo: '' }]);
+    await card.updateComplete;
+    return { list, banner, invalid, schedule, tree, clipped, confirmed: texts('.mini-team .abbr') };
+  });
+  for (const labels of [result.list, result.schedule, result.tree]) {
+    expect(labels).toContain('Por definir');
+    expect(labels).toContain('Charlie / Delta');
+    expect(labels).toContain('Vencedor de QF 1');
+  }
+  expect(result.banner).toEqual(['Alpha', 'Por definir']);
+  expect(result.invalid).toBe(0);
+  expect(result.clipped).toBe(false);
+  expect(result.confirmed).toContain('ECH');
+  expect(errors).toEqual([]);
+});

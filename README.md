@@ -92,6 +92,11 @@ metadata and head-to-head results. Set `matches_entity` explicitly when ambiguou
 If the provider omits shootout scores, qualification may be inferred from the next
 round, but the shootout score remains unknown.
 
+The bracket, schedule and next-match banner display undecided opponents when
+the provider supplies the fixture. A draw such as `Alpha / Beta` or
+`Winner of QF 1` stays provisional until a participant is confirmed.
+Round names alone do not generate fixtures.
+
 ## Local verification
 
 Use Node.js 24 and run `npm ci`, `npm run build`, `npm test` and

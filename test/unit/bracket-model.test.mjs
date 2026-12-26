@@ -387,3 +387,44 @@ test('Taça de Portugal cup round labels and match-based bracket synthesis work 
   assert.equal(mixedRounds.length, 1);
   assert.equal(mixedRounds[0].ties[0].team_b.name, 'Braga');
 });
+
+test('unresolved slots preserve distinct fixtures without scores, logos or inferred winners', () => {
+  const match = { season_info: 'semifinals', state: 'pre', home_team: 'TBD', away_team: null,
+    home_score: 0, away_score: 0, home_logo: 'placeholder.png', home_abbrev: 'TBD' };
+  const matches = [match, { ...match }, { season_info: 'final', event_id: 3, state: 'pre' }];
+  const raw = extractRawBracketRounds({ matches }, matches);
+  assert.deepEqual(raw.map(r => r.ties.length), [2, 1]);
+  for (const tie of raw.flatMap(r => r.ties)) {
+    assert.equal(tie.pendingParticipants, true);
+    assert.equal(tie.team_a.logo, undefined);
+    assert.equal(tie.winner_team, null);
+    assert.equal(classifyTieState(tie).isPending, true);
+    assert.equal(classifyTieState(tie).showScoreBoxes, false);
+  }
+  assert.equal(match.home_team, 'TBD');
+  assert.equal(extractRawBracketRounds({ matches: [] }).length, 0);
+});
+
+test('draw alternatives are not teams or evidence of progression and remain on the main path', () => {
+  const rounds = [
+    { name: 'Quarterfinals', ties: [{ team_a: { name: 'Alpha' }, team_b: { name: 'Beta' },
+      single: { home_team: 'Alpha', away_team: 'Beta', state: 'post', status: 'FT-Pens', home_score: 1, away_score: 1 } }] },
+    { name: 'Semifinals', ties: [{ team_a: { name: 'Winner of Alpha vs Beta' }, team_b: { name: 'Gamma / Delta' } }] },
+  ];
+  const sorted = sortBracketRounds(extractRawBracketRounds({ rounds }));
+  assert.equal(splitBracketTracks(sorted).mainRounds.length, 2);
+  assert.ok(!sorted[0].ties[0].winner_team);
+  assert.equal(sorted[1].ties[0].team_a.drawLabel, 'Alpha vs Beta');
+  assert.equal(sorted[1].ties[0].team_b.name, '');
+});
+
+test('a confirmed participant replaces the placeholder on the next sensor update', () => {
+  const fixture = { event_id: 44, home_team: 'Alpha', away_team: 'To be determined', season_info: 'final', state: 'pre' };
+  const first = buildRoundsFromMatches([fixture])[0].ties[0];
+  assert.equal(first.team_a.name, 'Alpha');
+  assert.equal(first.team_b.drawLabel, '');
+  const second = buildRoundsFromMatches([{ ...fixture, away_team: 'Beta', state: 'post', home_score: 1, away_score: 2 }])[0].ties[0];
+  assert.equal(second.winner_team, 'Beta');
+  assert.equal(second.team_b.name, 'Beta');
+  assert.equal(first.team_b.name, '');
+});
