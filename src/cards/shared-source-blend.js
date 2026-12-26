@@ -1,4 +1,19 @@
+import { extractSeasonContext, extractSeasonKey } from './shared-match-result.js';
+
 const EMPTY_VALUES = new Set(['', 'N/A', 'n/a', 'unknown', 'Unknown']);
+const SEASON_SCOPED_FIELDS = new Set(['rounds', 'bracket', 'cup_rounds', 'knockout_rounds', 'standings', 'standings_groups']);
+
+function seasonsConflict(primary, secondary) {
+  const ctxA = extractSeasonContext(primary);
+  const ctxB = extractSeasonContext(secondary);
+  if (ctxA.competitionId && ctxB.competitionId && ctxA.competitionId !== ctxB.competitionId) return true;
+  if (ctxA.competitionCode && ctxB.competitionCode && ctxA.competitionCode !== ctxB.competitionCode) return true;
+  if (ctxA.seasonId && ctxB.seasonId && ctxA.seasonId !== ctxB.seasonId) return true;
+  const keyA = ctxA.seasonKey || extractSeasonKey(primary?.season);
+  const keyB = ctxB.seasonKey || extractSeasonKey(secondary?.season);
+  if (keyA && keyB && keyA !== keyB) return true;
+  return false;
+}
 
 function present(value) {
   if (value === null || value === undefined) return false;
@@ -263,7 +278,11 @@ export function blendAttributes(primaryAttrs, secondaryAttrs) {
       ),
     };
   });
-  const merged = mergeObject(primary, secondary, '', {}, [], secondaryProvider);
+  const conflictSeason = seasonsConflict(primary, secondary);
+  const secondaryForMerge = conflictSeason
+    ? Object.fromEntries(Object.entries(secondary).filter(([key]) => !SEASON_SCOPED_FIELDS.has(key)))
+    : secondary;
+  const merged = mergeObject(primary, secondaryForMerge, '', {}, [], secondaryProvider);
   const detailOwner = present(primary.detail_service)
     ? primary
     : (present(secondary.detail_service) ? secondary : null);

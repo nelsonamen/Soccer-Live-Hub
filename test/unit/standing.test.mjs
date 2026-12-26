@@ -1,6 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { standingText, sortStandingsRows } from '../../src/cards/shared-standing.js';
+import { standingText, sortStandingsRows, standingsMatches } from '../../src/cards/shared-standing.js';
+
+test('empty standings sensor borrows only a unique same-entry calendar for head-to-head', () => {
+  const attrs = { config_entry_id: 'league', matches: [], season_id: 2 };
+  const match = { season_id: 2, home_team: 'Alpha', away_team: 'Beta', home_score: 3, away_score: 2, state: 'post' };
+  const calendar = { attributes: { ...attrs, sensor_type: 'match_day', matches: [match, { ...match, season_id: 1 }] } };
+  const states = {
+    'sensor.other': { attributes: { ...calendar.attributes, config_entry_id: 'other' } },
+    'sensor.games': calendar,
+  };
+  const groupMatches = standingsMatches(states, attrs);
+  assert.deepEqual(groupMatches, [match]);
+  const sorted = sortStandingsRows([
+    { team_name: 'Beta', points: 9, goal_difference: 5 },
+    { team_name: 'Alpha', points: 9, goal_difference: 1 },
+  ], { groupMatches });
+  assert.equal(sorted[0].team_name, 'Alpha');
+  states['sensor.duplicate'] = calendar;
+  assert.deepEqual(standingsMatches(states, attrs), []);
+  assert.deepEqual(standingsMatches(states, attrs, 'sensor.games'), [match]);
+});
 
 const t = k => ({ 'team.pts': 'pts' }[k] || k);
 
@@ -75,4 +95,46 @@ test('sortStandingsRows: falls back to points, GD, GF when ranks are missing or 
   assert.deepEqual(sorted.map(r => [r.rank, r.team_name]), [
     [1, 'C'], [2, 'A'], [3, 'B'],
   ]);
+});
+
+test('sortStandingsRows: rejects corrupted ranks violating points monotonicity and supports position alias + H2H mini-table', () => {
+  // Nations League A3-style corrupted payload: Czechia (0 pts) ranked above Croatia (6 pts)
+  const groupA3 = [
+    { position: 1, team_name: 'Spain', points: 15, goalDiff: '+8' },
+    { position: 2, team_name: 'England', points: 15, goalDiff: '+13' },
+    { position: 3, team_name: 'Czechia', points: 0, goalDiff: '-11' },
+    { position: 4, team_name: 'Croatia', points: 6, goalDiff: '-10' },
+  ];
+  const sortedA3 = sortStandingsRows(groupA3);
+  assert.equal(sortedA3.rankIntegrityWarning, true);
+  assert.deepEqual(sortedA3.map(r => [r.rank, r.team_name]), [
+    [1, 'England'], [2, 'Spain'], [3, 'Croatia'], [4, 'Czechia'],
+  ]);
+
+  // Nations League A4-style corrupted payload: Norway/Denmark (9 pts) ranked above Portugal (15 pts)
+  // Plus H2H match proving Norway beat Denmark head-to-head
+  const groupA4 = [
+    { rank: 1, team_name: 'Norway', points: 9, goal_difference: 1 },
+    { rank: 2, team_name: 'Denmark', points: 9, goal_difference: 2 },
+    { rank: 3, team_name: 'Portugal', points: 15, goal_difference: 3 },
+    { rank: 4, team_name: 'Wales', points: 3, goal_difference: -6 },
+  ];
+  const h2hA4 = [
+    { state: 'post', home_team: 'Norway', away_team: 'Denmark', home_score: '2', away_score: '0' },
+    { state: 'post', home_team: 'Denmark', away_team: 'Norway', home_score: '1', away_score: '1' },
+  ];
+  const sortedA4 = sortStandingsRows(groupA4, { groupMatches: h2hA4 });
+  assert.equal(sortedA4.rankIntegrityWarning, true);
+  assert.deepEqual(sortedA4.map(r => [r.rank, r.team_name]), [
+    [1, 'Portugal'], [2, 'Norway'], [3, 'Denmark'], [4, 'Wales'],
+  ]);
+
+  // Explicit point deduction keeps provider rank trustworthy
+  const deducted = [
+    { rank: 1, team_name: 'Alpha', points: 10, goal_difference: 2 },
+    { rank: 2, team_name: 'Beta', points: 12, goal_difference: 4, deduction: -6 },
+  ];
+  const sortedDed = sortStandingsRows(deducted);
+  assert.equal(sortedDed.rankIntegrityWarning, undefined);
+  assert.deepEqual(sortedDed.map(r => r.team_name), ['Alpha', 'Beta']);
 });

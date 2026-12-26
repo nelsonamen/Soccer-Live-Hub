@@ -34,6 +34,7 @@ module.exports = {
     })],
   },
   plugins: [
+    new webpack.DefinePlugin({ __HUB_VERSION__: JSON.stringify(require('./package.json').version) }),
     new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }),
   ],
   performance: { hints: false },

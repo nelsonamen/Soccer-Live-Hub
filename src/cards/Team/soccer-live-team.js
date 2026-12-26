@@ -19,7 +19,8 @@ import { pitchStyles } from '../shared-pitch.js';
 import { matchHasDetails, requestMatchDetails, updatedMatch } from '../shared-detail-loader.js';
 import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
 import { renderPopupLineup, renderPopupSectionStyles, renderPopupTimeline } from '../shared-match-sections.js';
-import { teamMatchesName } from '../shared-minimal-model.js';
+import { teamMatchesName } from '../shared-match-result.js';
+import { localizeTeamName } from '../shared-localization.js';
 import { matchTimestamp } from '../shared-match-order.js';
 import { resolveRoundInfo } from '../Bracket/bracket-model.js';
 
@@ -38,7 +39,6 @@ import { resolveRoundInfo } from '../Bracket/bracket-model.js';
  * @property {Array} _eventSubscriptions - Event listener unsubscribe functions
  * @property {string} _toastMessage - Toast notification message
  * @property {boolean} _toastVisible - Toast visibility state
- * @property {object} _cachedData - Offline cached match data
  *
  * @method render() - Renders the card with match info, stats, and popups
  * @method updated(changedProperties) - Handles property changes, loads weather data
@@ -62,7 +62,6 @@ class SoccerLiveTeamCard extends LitElement {
       _toastVisible: { type: Boolean },
       _toastVariant: { type: String },
       _weatherBadge: { type: Object },
-      _cachedData: { type: Object },
       showEventToasts: { type: Boolean },
       myTeam: { type: String },
       showPreviousMatches: { type: Boolean },
@@ -101,6 +100,8 @@ class SoccerLiveTeamCard extends LitElement {
       'regular season': this._t('phase.regular_season'),
       'group-stage': this._t('phase.group_stage'),
       'group stage': this._t('phase.group_stage'),
+      'league-phase': this._t('phase.league_phase'),
+      'league phase': this._t('phase.league_phase'),
       'playoffs': this._t('phase.playoffs'),
     };
     const direct = map[String(phase).toLowerCase()];
@@ -558,28 +559,21 @@ class SoccerLiveTeamCard extends LitElement {
     // Resolve compact here (needs hass): the card's own setting wins; otherwise
     // fall back to the sensor's shared card_defaults.compact.
     this.compact = resolveCompact(this._config, stateObj?.attributes?.card_defaults);
-    if (!stateObj) {
-      const cached = OfflineCache.get(entityId);
-      if (cached && cached.data.matches) {
-        this._cachedData = cached.data;
-      } else {
+    let attributes = stateObj?.attributes;
+    if (!stateObj || stateObj.state === 'unavailable') {
+      attributes = OfflineCache.get(entityId, attributes, this._config)?.data;
+      if (!attributes?.matches && !stateObj) {
         return renderCardError('⚠️', this._t('ui.entity_not_found'), `${this._t('ui.entity_not_found')}: ${entityId}`, this._t('ui.check_entity_config'));
       }
-    }
-    if (stateObj && stateObj.state === 'unavailable') {
-      const cached = OfflineCache.get(entityId);
-      if (cached && cached.data.matches) {
-        this._cachedData = cached.data;
-      } else {
+      if (!attributes?.matches) {
         return renderCardError('📡', this._t('ui.sensor_unavailable'), this._t('ui.sensor_unavailable_hint'), this._t('ui.restart_ha'));
       }
     }
-    if (stateObj && this._isLoading) {
+    if (stateObj && stateObj.state !== 'unavailable' && this._isLoading) {
       if (Date.now() - this._loadingStarted > 10000)
         return renderCardError('⏱', this._t('ui.loading_timeout'), `${this._t('ui.entity_not_responding')}: ${this._config.entity}`, this._t('ui.check_integration'));
       return renderLoading(this._t('ui.loading'));
     }
-    const attributes = (stateObj && stateObj.state !== 'unavailable') ? stateObj.attributes : this._cachedData;
     if (!attributes || !attributes.matches || attributes.matches.length === 0) {
       // First fetch in progress / provider or auth problem → show concrete text
       // instead of "off season", so an empty card isn't mistaken for a misconfig.
@@ -651,10 +645,10 @@ class SoccerLiveTeamCard extends LitElement {
           <div class="team-side home">
             <div class="team-logo-wrap">
               ${match.home_logo
-                ? html`<img class="team-logo-big" src="${match.home_logo}" alt="${match.home_team}" />`
+                ? html`<img class="team-logo-big" src="${match.home_logo}" alt="${localizeTeamName(match.home_team, lang)}" />`
                 : html`<div class="team-logo-fallback">${match.home_abbrev || '?'}</div>`}
             </div>
-            <div class="team-name-big ${homeIsMyTeam ? 'my-team' : ''}">${match.home_team}</div>
+            <div class="team-name-big ${homeIsMyTeam ? 'my-team' : ''}">${localizeTeamName(match.home_team, lang)}</div>
             ${!isLive ? this._renderStandingSummary(match, 'home') : ''}
             ${this._renderRecord(match.home_record)}
             ${!isLive ? this._renderTopScorer(match.home_top_scorer) : ''}
@@ -671,10 +665,10 @@ class SoccerLiveTeamCard extends LitElement {
           <div class="team-side away">
             <div class="team-logo-wrap">
               ${match.away_logo
-                ? html`<img class="team-logo-big" src="${match.away_logo}" alt="${match.away_team}" />`
+                ? html`<img class="team-logo-big" src="${match.away_logo}" alt="${localizeTeamName(match.away_team, lang)}" />`
                 : html`<div class="team-logo-fallback">${match.away_abbrev || '?'}</div>`}
             </div>
-            <div class="team-name-big ${awayIsMyTeam ? 'my-team' : ''}">${match.away_team}</div>
+            <div class="team-name-big ${awayIsMyTeam ? 'my-team' : ''}">${localizeTeamName(match.away_team, lang)}</div>
             ${!isLive ? this._renderStandingSummary(match, 'away') : ''}
             ${this._renderRecord(match.away_record)}
             ${!isLive ? this._renderTopScorer(match.away_top_scorer) : ''}

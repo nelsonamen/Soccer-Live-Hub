@@ -1,4 +1,5 @@
 import { html, css } from 'lit';
+import { normalizeTeamName, sameSensorTeam } from './shared-match-result.js';
 
 export const editorStyles = css`
   .card-config { display: flex; flex-direction: column; gap: 16px; }
@@ -188,9 +189,18 @@ function isSoccerSensor(entityId, stateObj) {
   return ['team_match', 'team_matches_mixed', 'team_matches', 'standings', 'last_match', 'top_scorers', 'news', 'bracket', 'club'].includes(st);
 }
 
-/**
- * Auto-discovers and resolves model entities for F1-sensor style Hub configuration.
- */
+/** Match a team sensor without falling back to partial club names. */
+export function matchesTeamSensor(id, attrs, team) {
+  const wanted = normalizeTeamName(team);
+  if (!wanted) return false;
+  const name = attrs?.team_name || attrs?.team;
+  if (name) return sameSensorTeam(name, team);
+  // Only use the ID when the provider supplies no team name.
+  const slug = normalizeTeamName(id.replace(/^sensor\.(soccer_live_|soccer_)?/, ''));
+  return slug === wanted || (slug.startsWith(wanted + ' ') &&
+    /^(next|last|todos|proximo|ultimo|all|matches|team|jogos|partidas|\d+)( |$)/.test(slug.slice(wanted.length + 1)));
+}
+
 export function discoverSoccerModels(hass, config = {}) {
   const models = {
     match_model: config.match_model || config.entity || '',
@@ -211,7 +221,6 @@ export function discoverSoccerModels(hass, config = {}) {
 
   // Clean key for matching (e.g. 'feyenoord', 'fcporto', 'portugal', or 'ned_1')
   const cleanKey = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const keyTeam = cleanKey(teamName);
   const keyLeague = cleanKey(leagueName);
   const baseKey = baseEntity ? cleanKey(baseEntity.replace('sensor.', '').replace('soccer_live_', '')) : '';
 
@@ -219,10 +228,11 @@ export function discoverSoccerModels(hass, config = {}) {
     if (!isSoccerSensor(entityId, stateObj)) continue;
     const sensorType = stateObj?.attributes?.sensor_type || '';
     const cleanId = cleanKey(entityId);
-    const attrTeam = cleanKey(stateObj?.attributes?.team_name || stateObj?.attributes?.team);
+    const teamMatch = matchesTeamSensor(entityId, stateObj.attributes, teamName);
+    if (teamName && ['team_match', 'team_matches', 'team_matches_mixed', 'last_match'].includes(sensorType) && !teamMatch) continue;
 
     const matchesContext = (
-      (keyTeam && (cleanId.includes(keyTeam) || attrTeam.includes(keyTeam))) ||
+      teamMatch ||
       (baseKey && cleanId.includes(baseKey)) ||
       (keyLeague && cleanId.includes(keyLeague)) ||
       config.auto_discover_models === true
@@ -230,13 +240,13 @@ export function discoverSoccerModels(hass, config = {}) {
 
     if (!matchesContext) continue;
 
-    if (['team_matches_mixed', 'team_matches'].includes(sensorType) || cleanId.includes('all_mixed') || cleanId.includes('todos')) {
+    if (['team_matches_mixed', 'team_matches'].includes(sensorType) || (!sensorType && teamMatch && /all_mixed|todos/.test(entityId))) {
       models.match_model = entityId;
     } else if (!models.match_model && sensorType === 'team_match') {
       models.match_model = entityId;
     } else if (!models.standings_model && sensorType === 'standings') {
       models.standings_model = entityId;
-    } else if (!models.last_match_model && (sensorType === 'last_match' || cleanId.includes('last'))) {
+    } else if (!models.last_match_model && (!teamName || teamMatch) && (sensorType === 'last_match' || cleanId.includes('last'))) {
       models.last_match_model = entityId;
     } else if (!models.bracket_model && (sensorType === 'bracket' || cleanId.includes('bracket') || stateObj?.attributes?.rounds || stateObj?.attributes?.bracket)) {
       models.bracket_model = entityId;
@@ -244,12 +254,12 @@ export function discoverSoccerModels(hass, config = {}) {
   }
 
   // Fallback scan across all soccer states if models still empty
-  if (!models.match_model) {
+  if (!models.match_model && !teamName) {
     for (const [entityId, stateObj] of Object.entries(hass.states)) {
       if (!isSoccerSensor(entityId, stateObj)) continue;
       const sensorType = stateObj?.attributes?.sensor_type || '';
       const cleanId = entityId.toLowerCase();
-      if (['team_matches_mixed', 'team_matches'].includes(sensorType) || cleanId.includes('all_mixed') || cleanId.includes('todos')) {
+      if (['team_matches_mixed', 'team_matches'].includes(sensorType) || (!sensorType && (cleanId.includes('all_mixed') || cleanId.includes('todos')))) {
         models.match_model = entityId;
         break;
       }
@@ -265,7 +275,7 @@ export function discoverSoccerModels(hass, config = {}) {
     }
   }
 
-  if (!models.last_match_model) {
+  if (!models.last_match_model && !teamName) {
     for (const [entityId, stateObj] of Object.entries(hass.states)) {
       if (!isSoccerSensor(entityId, stateObj)) continue;
       const sensorType = stateObj?.attributes?.sensor_type || '';
@@ -298,6 +308,12 @@ export function discoverSoccerModels(hass, config = {}) {
     }
   }
 
+  if (!models.last_match_model && models.match_model) {
+    const attrs = hass.states[models.match_model]?.attributes;
+    if (Array.isArray(attrs?.previous_matches) || Array.isArray(attrs?.matches)) {
+      models.last_match_model = models.match_model;
+    }
+  }
   return models;
 }
 

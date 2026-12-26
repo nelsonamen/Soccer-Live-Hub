@@ -3,6 +3,7 @@ import { t, resolveLang } from '../../i18n.js';
 import { editorStyles, renderLanguageControl, soccerEntityIds } from '../editor-helper.js';
 import { renderSkinControls } from '../skin-editor.js';
 import { displayCompetitionName } from '../shared-competition.js';
+import { formatGroupLabel } from '../shared-localization.js';
 
 class SoccerLiveStandingsEditor extends LitElement {
   static get properties() {
@@ -172,7 +173,7 @@ class SoccerLiveStandingsEditor extends LitElement {
           <select @change=${this._groupChanged}>
             <option value="" ?selected=${!this._config.selected_group}>— ${this._t('editor.all_groups')} —</option>
             ${this.groups.map(g => html`
-              <option value="${g}" ?selected=${g === this._config.selected_group}>${g}</option>
+              <option value="${g}" ?selected=${g === this._config.selected_group}>${formatGroupLabel(g, (k, vars) => this._t(k, vars), this.groups.length)}</option>
             `)}
           </select>
         </div>

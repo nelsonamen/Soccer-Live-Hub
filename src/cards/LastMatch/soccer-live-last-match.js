@@ -15,7 +15,8 @@ import { soccerCardShellStyles } from "../card-shell.js";
 import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from "../shared-header.js";
 import { requestMatchDetails, matchHasDetails } from "../shared-detail-loader.js";
 import { historicalH2H } from "../shared-archive-model.js";
-import { teamMatchesName } from "../shared-minimal-model.js";
+import { teamMatchesName, resolveMatchOutcome, isTeamResultForSide } from "../shared-match-result.js";
+import { localizeTeamName } from "../shared-localization.js";
 
 /**
  * Soccer Live Last Match Card
@@ -25,7 +26,7 @@ import { teamMatchesName } from "../shared-minimal-model.js";
  */
 class SoccerLiveLastMatchCard extends LitElement {
   static get properties() {
-    return { hass: {}, _config: {}, _cachedData: {}, _showDetails: { type: Boolean } };
+    return { hass: {}, _config: {}, _showDetails: { type: Boolean } };
   }
 
   setConfig(config) {
@@ -35,13 +36,10 @@ class SoccerLiveLastMatchCard extends LitElement {
   }
 
   updated(changed) {
-    if (changed.has("hass") && this._config) {
+    if ((changed.has("hass") || changed.has("_config")) && this._config) {
       const stateObj = this.hass?.states[this._config.entity];
       if (stateObj && stateObj.state !== "unavailable") {
-        this._cachedData = stateObj.attributes;
         OfflineCache.set(this._config.entity, stateObj.attributes);
-      } else if (!this._cachedData) {
-        this._cachedData = OfflineCache.get(this._config.entity);
       }
     }
     if (changed.has("_showDetails")) {
@@ -61,7 +59,8 @@ class SoccerLiveLastMatchCard extends LitElement {
 
   _attrs() {
     const stateObj = this.hass?.states[this._config.entity];
-    return (stateObj && stateObj.state !== "unavailable") ? stateObj.attributes : this._cachedData;
+    return (stateObj && stateObj.state !== "unavailable") ? stateObj.attributes
+      : OfflineCache.get(this._config.entity, stateObj?.attributes, this._config)?.data;
   }
 
   render() {
@@ -92,7 +91,11 @@ class SoccerLiveLastMatchCard extends LitElement {
   }
 
   _renderClock(match) {
-    return html`<div class="clock finished">${this._t('status.full_time')}</div>`;
+    const code = resolveMatchOutcome(match).statusCode;
+    const label = code === 'PEN' ? this._t('status.shootout')
+      : code === 'AET' ? this._t('status.extra_time')
+      : this._t('status.full_time');
+    return html`<div class="clock finished">${label}</div>`;
   }
 
   _renderRecord(record) {
@@ -142,10 +145,11 @@ class SoccerLiveLastMatchCard extends LitElement {
     });
     const competition = displayCompetitionName(leagueName, lang);
 
-    const homeGoals = Number(match.home_score);
-    const awayGoals = Number(match.away_score);
-    const homeWin = Number.isFinite(homeGoals) && Number.isFinite(awayGoals) && homeGoals > awayGoals;
-    const awayWin = Number.isFinite(homeGoals) && Number.isFinite(awayGoals) && awayGoals > homeGoals;
+    const outcome = resolveMatchOutcome(match);
+    const homeWin = outcome.winnerSide === "home";
+    const awayWin = outcome.winnerSide === "away";
+    const homeDisplay = match.home_team ? localizeTeamName(match.home_team, lang) : (match.home_abbrev || "?");
+    const awayDisplay = match.away_team ? localizeTeamName(match.away_team, lang) : (match.away_abbrev || "?");
 
     const myTeam = (this._config.my_team || this._config.team_name || attrs.team_name || "").toLowerCase();
     const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
@@ -161,7 +165,7 @@ class SoccerLiveLastMatchCard extends LitElement {
           <div class="team-logo-wrap">
             ${logoEl(match.home_logo, match.home_abbrev)}
           </div>
-          <div class="team-name-big ${homeIsMyTeam ? "my-team" : ""}">${match.home_team || match.home_abbrev || "?"}</div>
+          <div class="team-name-big ${homeIsMyTeam ? "my-team" : ""}">${homeDisplay}</div>
           ${this._renderStandingSummary(match, "home")}
           ${this._renderRecord(match.home_record)}
         </div>
@@ -179,7 +183,7 @@ class SoccerLiveLastMatchCard extends LitElement {
           <div class="team-logo-wrap">
             ${logoEl(match.away_logo, match.away_abbrev)}
           </div>
-          <div class="team-name-big ${awayIsMyTeam ? "my-team" : ""}">${match.away_team || match.away_abbrev || "?"}</div>
+          <div class="team-name-big ${awayIsMyTeam ? "my-team" : ""}">${awayDisplay}</div>
           ${this._renderStandingSummary(match, "away")}
           ${this._renderRecord(match.away_record)}
         </div>
@@ -501,13 +505,16 @@ class SoccerLiveLastMatchCard extends LitElement {
     const tracked = (this._config.my_team || this._config.team_name || attrs.team_name
       || match.home_team || "").toLowerCase();
     const outcome = (g) => {
-      const hs = parseInt(g.home_score, 10), as_ = parseInt(g.away_score, 10);
-      if (!tracked || Number.isNaN(hs) || Number.isNaN(as_)) return "";
-      const isHome = teamMatchesName(g.home_team || g.home || "", tracked);
-      const isAway = teamMatchesName(g.away_team || g.away || "", tracked);
-      if (!isHome && !isAway) return "";
-      if (hs === as_) return "draw";
-      return ((isHome && hs > as_) || (isAway && as_ > hs)) ? "win" : "loss";
+      const res = isTeamResultForSide({
+        ...g,
+        state: g.state || 'post',
+        home_team: g.home_team || g.home || '',
+        away_team: g.away_team || g.away || '',
+      }, tracked);
+      if (res === 'W') return 'win';
+      if (res === 'L') return 'loss';
+      if (res === 'D') return 'draw';
+      return '';
     };
     const lang = resolveLang(this.hass, this._config);
     const dateOf = (g) => {

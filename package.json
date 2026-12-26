@@ -1,6 +1,6 @@
 {
   "name": "soccer-live-hub",
-  "version": "1.0.0",
+  "version": "3.69.0",
   "description": "Modular Football Hub Card for Home Assistant",
   "main": "webpack.config.js",
   "scripts": {
@@ -9,6 +9,7 @@
     "smoke:i18n": "node scripts/smoke-i18n.mjs",
     "smoke:preview": "node scripts/smoke-preview.mjs",
     "check:playwright-sync": "node scripts/check-playwright-sync.mjs",
+    "test:visual": "playwright test",
     "test:unit": "node --test test/unit/*.test.mjs",
     "test": "npm run test:unit && npm run smoke:i18n"
   },

@@ -1,3 +1,6 @@
+import { sortStandingsRows } from './shared-standing.js';
+import { sameTeamRef, parseScoreValue, resolveMatchOutcome } from './shared-match-result.js';
+
 function number(value, fallback = 0) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -8,7 +11,7 @@ export function raceModel(attrs = {}, teamName = '') {
   const group = attrs.standings_groups?.[0];
   const rows = supplied?.rows || group?.standings || [];
   if (!rows.length) return null;
-  const ordered = [...rows].sort((a, b) => number(a.rank, 999) - number(b.rank, 999));
+  const ordered = sortStandingsRows(rows, { groupMatches: attrs.matches });
   const leaderPoints = number(ordered[0]?.points);
   const totalMatches = Math.max(
     ...ordered.map(row => number(row.games_played)),
@@ -75,20 +78,20 @@ export function virtualStandingsImpact(attrs, match, trackedTeam = '') {
   const home = String(match.home_team || '').toLowerCase();
   const away = String(match.away_team || '').toLowerCase();
   const table = rows.map(row => ({ ...row, points: number(row.points), rank: number(row.rank, 999) }));
-  const find = name => table.find(row => {
-    const team = String(row.team_name || '').toLowerCase();
-    return team && name && (team.includes(name) || name.includes(team));
-  });
+  const find = name => table.find(row => name && sameTeamRef(row.team_name || '', name));
   const homeRow = find(home);
   const awayRow = find(away);
   if (!homeRow || !awayRow) return null;
-  const homeScore = number(match.home_score);
-  const awayScore = number(match.away_score);
+  const homeScore = parseScoreValue(match.home_score) ?? 0;
+  const awayScore = parseScoreValue(match.away_score) ?? 0;
   if (homeScore > awayScore) homeRow.points += 3;
   else if (homeScore < awayScore) awayRow.points += 3;
   else { homeRow.points += 1; awayRow.points += 1; }
-  table.sort((a, b) => b.points - a.points || number(b.goal_difference) - number(a.goal_difference));
-  table.forEach((row, index) => { row.virtual_rank = index + 1; });
+  const virtualSorted = sortStandingsRows(table.map(r => ({ ...r, rank: null })));
+  virtualSorted.forEach((row, index) => {
+    const matchRow = table.find(t => t.team_name === row.team_name);
+    if (matchRow) matchRow.virtual_rank = index + 1;
+  });
   const wanted = String(trackedTeam || '').toLowerCase();
   const tracked = find(wanted) || (home.includes(wanted) ? homeRow : awayRow);
   return tracked ? {

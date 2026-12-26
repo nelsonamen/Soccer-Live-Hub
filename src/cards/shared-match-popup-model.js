@@ -1,3 +1,6 @@
+import { isGoalEvent } from './shared-event-i18n.js';
+import { resolveMatchOutcome } from './shared-match-result.js';
+
 export function kickoffMinutes(match, now = Date.now()) {
   const raw = match?.date_iso || match?.date;
   const time = raw ? new Date(raw).getTime() : NaN;
@@ -80,12 +83,13 @@ export function reviewContext(match) {
 }
 
 export function predictionOutcome(match) {
-  if (match?.state !== 'post') return null;
+  const outcome = resolveMatchOutcome(match);
+  if (!outcome.completed) return null;
   const prediction = match.prediction || {};
-  const home = Number(match.home_score);
-  const away = Number(match.away_score);
-  if (!Number.isFinite(home) || !Number.isFinite(away)) return null;
-  const actual = home > away ? 'home' : away > home ? 'away' : 'draw';
+  const home = outcome.homeScore;
+  const away = outcome.awayScore;
+  if (home === null || away === null) return null;
+  const actual = outcome.winnerSide || 'draw';
   const percentages = {
     home: Number(prediction.percent_home),
     draw: Number(prediction.percent_draw),
@@ -149,9 +153,13 @@ export function derivedMatchStory(match) {
   for (const event of events.filter(item => /red/i.test(`${item.type || ''} ${item.type_text || ''}`))) {
     story.push({ ...event, type: 'red_card', minute: event.minute ?? event.clock });
   }
-  const home = Number(match.home_score);
-  const away = Number(match.away_score);
-  const winningTeam = home > away ? match.home_team : away > home ? match.away_team : '';
+  const outcome = resolveMatchOutcome(match);
+  const homeFallback = Number(match.home_score);
+  const awayFallback = Number(match.away_score);
+  const winningTeam = outcome.winnerName
+    || (outcome.statusCode === 'UNKNOWN' && Number.isFinite(homeFallback) && Number.isFinite(awayFallback) && homeFallback !== awayFallback
+      ? (homeFallback > awayFallback ? match.home_team : match.away_team)
+      : '');
   const winnerLeads = event => {
     const eventHome = Number(event.home_score);
     const eventAway = Number(event.away_score);
@@ -194,7 +202,8 @@ export function matchNarrative(match) {
     });
   }
   const goals = (match.key_events || []).filter(isGoalEvent);
-  const winner = home > away ? match.home_team : away > home ? match.away_team : '';
+  const outcome = resolveMatchOutcome(match);
+  const winner = outcome.winnerName || '';
   if (winner && goals.some(event => {
     const eventHome = Number(event.home_score);
     const eventAway = Number(event.away_score);
@@ -222,4 +231,3 @@ export function matchNarrative(match) {
   }
   return items.slice(0, 3);
 }
-import { isGoalEvent } from './shared-event-i18n.js';

@@ -315,6 +315,7 @@ test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avo
           state: 'ok',
           attributes: {
             competition_name: 'UEFA Nations League',
+            league_info: [{ name: 'UEFA Nations League', startDate: '01-06-2026', endDate: '01-07-2027' }],
             matches: [
               {
                 home_team: 'Netherlands',
@@ -327,23 +328,38 @@ test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avo
             ],
             rounds: [
               {
-                name: '16 avos-de-final',
-                ties: Array.from({ length: 16 }, (_, i) => ({
-                  team_a: { name: i === 0 ? 'Portugal' : `TeamA${i}`, abbrev: i === 0 ? 'POR' : `A${i}` },
-                  team_b: { name: `TeamB${i}`, abbrev: `B${i}` },
-                  leg1: { state: 'pre', home_team: i === 0 ? 'Portugal' : `TeamA${i}`, away_team: `TeamB${i}`, home_score: 0, away_score: 0, date_iso: futureIso },
-                  leg2: { state: 'pre', home_team: `TeamB${i}`, away_team: i === 0 ? 'Portugal' : `TeamA${i}`, home_score: 0, away_score: 0, date_iso: futureIso },
-                  tied: true,
-                })),
+                name: 'Promotionrelegation Playoffs',
+                ties: [
+                  {
+                    team_a: { name: 'Cyprus', abbrev: 'CYP' },
+                    team_b: { name: 'North Macedonia', abbrev: 'MKD' },
+                    division: 'B/C',
+                    leg1: { state: 'pre', home_team: 'Cyprus', away_team: 'North Macedonia', date_iso: futureIso },
+                    leg2: { state: 'pre', home_team: 'North Macedonia', away_team: 'Cyprus', date_iso: futureIso },
+                  },
+                ],
+              },
+              {
+                name: 'Quarterfinals',
+                ties: [
+                  {
+                    team_a: { name: 'Netherlands', abbrev: 'NED' },
+                    team_b: { name: 'Portugal', abbrev: 'POR' },
+                    leg1: { state: 'pre', home_team: 'Netherlands', away_team: 'Portugal', home_score: 0, away_score: 0, date_iso: futureIso },
+                    leg2: { state: 'pre', home_team: 'Portugal', away_team: 'Netherlands', home_score: 0, away_score: 0, date_iso: futureIso },
+                    tied: true,
+                  },
+                ],
               },
               {
                 name: 'Semifinals',
                 ties: [
+                  // Stale 2024-25 C/D play-off played in March 2026 -> filtered out by season window
                   {
                     team_a: { name: 'Gibraltar', abbrev: 'GIB' },
                     team_b: { name: 'Latvia', abbrev: 'LVA' },
-                    leg1: { state: 'pre', home_team: 'Gibraltar', away_team: 'Latvia', home_score: 0, away_score: 0 },
-                    leg2: { state: 'pre', home_team: 'Latvia', away_team: 'Gibraltar', home_score: 0, away_score: 0 },
+                    leg1: { state: 'post', home_team: 'Gibraltar', away_team: 'Latvia', home_score: 0, away_score: 1, date_iso: '2026-03-26T17:00:00Z' },
+                    leg2: { state: 'post', home_team: 'Latvia', away_team: 'Gibraltar', home_score: 1, away_score: 0, date_iso: '2026-03-31T17:00:00Z' },
                     tied: true,
                   },
                 ],
@@ -357,6 +373,9 @@ test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avo
     await new Promise(r => setTimeout(r, 150));
     const root = el.shadowRoot;
     const tabs = [...root.querySelectorAll('.round-nav-tab')].map(n => n.textContent.trim());
+    const mainTitle = root.querySelector('.round-col-name')?.textContent.trim() || '';
+    const parallelTitle = root.querySelector('.parallel-round-title')?.textContent.trim() || '';
+    const parallelDiv = root.querySelector('.parallel-division-label')?.textContent.trim() || '';
     const legValues = [...root.querySelectorAll('.leg')].map(n => n.textContent.trim());
     const connectorPaths = root.querySelectorAll('.connector-svg path').length;
     const bodyText = root.textContent.replace(/\s+/g, ' ');
@@ -364,18 +383,21 @@ test('Bracket aligns progression slots, hides pre-match 0-0 & N/A venue, and avo
     const bannerText = bannerEl?.textContent.replace(/\s+/g, ' ') || '';
     const venuePills = root.querySelectorAll('.mnb-venue').length;
     el.remove();
-    return { tabs, legValues, connectorPaths, bodyText, hasBanner: Boolean(bannerEl), bannerText, venuePills };
+    return { tabs, mainTitle, parallelTitle, parallelDiv, legValues, connectorPaths, bodyText, hasBanner: Boolean(bannerEl), bannerText, venuePills };
   });
 
   expect(nlCheck.tabs.some(t => /Meias-finais/i.test(t))).toBe(false);
-  expect(nlCheck.tabs.some(t => /16 avos/i.test(t))).toBe(false);
-  expect(nlCheck.tabs).toContain('Quartos de final');
-  expect(nlCheck.tabs).toContain('Play-offs');
+  expect(nlCheck.bodyText).not.toContain('GIB');
+  expect(nlCheck.bodyText).not.toContain('Promotionrelegation');
+  expect(nlCheck.mainTitle).toBe('Quartos de final');
+  expect(nlCheck.parallelTitle).toContain('Play-offs de subida/descida');
+  expect(nlCheck.parallelDiv).toContain('B/C');
   expect(nlCheck.legValues.length).toBeGreaterThan(0);
   expect(nlCheck.legValues.every(v => v === '-')).toBe(true);
   expect(nlCheck.connectorPaths).toBe(0);
   expect(nlCheck.bodyText).not.toContain('Empate no agregado');
   expect(nlCheck.hasBanner).toBe(true);
+  expect(nlCheck.bannerText).toContain('Países Baixos');
   expect(nlCheck.venuePills).toBe(0);
   expect(nlCheck.bannerText).not.toContain('N/A');
   expect(errors).toEqual([]);
@@ -439,6 +461,7 @@ test('Nations League groups sort properly & Taça de Portugal cup match_day sens
     document.body.appendChild(bracket);
     await new Promise(r => setTimeout(r, 120));
     const blocks = [...bracket.shadowRoot.querySelectorAll('.group-block')];
+    const groupA1Title = blocks[0].querySelector('.group-title')?.textContent.trim() || '';
     const groupA1Names = [...blocks[0].querySelectorAll('.g-name')].map(n => n.textContent.trim());
     const groupA2Names = [...blocks[1].querySelectorAll('.g-name')].map(n => n.textContent.trim());
     bracket.remove();
@@ -452,13 +475,71 @@ test('Nations League groups sort properly & Taça de Portugal cup match_day sens
     const cupTeams = [...cup.shadowRoot.querySelectorAll('.tname')].map(n => n.textContent.trim());
     cup.remove();
 
-    return { groupA1Names, groupA2Names, cupRoundTitle, cupTeams };
+    const cupPens = document.createElement('soccer-live-bracket');
+    cupPens.setConfig({ entity: 'sensor.taca_pens', my_team: 'FC Porto' });
+    cupPens.hass = {
+      language: 'pt',
+      states: {
+        'sensor.taca_pens': {
+          state: 'ok',
+          attributes: {
+            sensor_type: 'match_day',
+            league_name: 'Taca de Portugal',
+            league_info: [{ name: 'Taca de Portugal', startDate: '01-06-2026', endDate: '01-07-2027' }],
+            matches: [
+              {
+                event_id: 'fcp-r4',
+                home_team: 'FC Porto',
+                away_team: 'Paredes',
+                home_score: '1',
+                away_score: '1',
+                state: 'post',
+                status: 'Final Score - After Penalties',
+                status_detail: 'FT-Pens',
+                period: 5,
+                season_info: '4th-round',
+                group: '4th Round',
+                date_iso: '2026-11-20T20:45:00Z',
+                post_match_analysis: { winner: 'draw' },
+              },
+              {
+                event_id: 'fcp-r5',
+                home_team: 'União Leiria',
+                away_team: 'Porto',
+                home_score: '0',
+                away_score: '2',
+                state: 'post',
+                status: 'Full Time',
+                status_detail: 'FT',
+                season_info: '5th-round',
+                group: '5th Round',
+                date_iso: '2026-12-17T20:45:00Z',
+              },
+            ],
+          },
+        },
+      },
+    };
+    document.body.appendChild(cupPens);
+    await new Promise(r => setTimeout(r, 120));
+    const r4Col = cupPens.shadowRoot.getElementById('round-col-0')?.textContent.replace(/\s+/g, ' ').trim() || '';
+    const r5Col = cupPens.shadowRoot.getElementById('round-col-1')?.textContent.replace(/\s+/g, ' ').trim() || '';
+    const r5Scores = [...(cupPens.shadowRoot.getElementById('round-col-1')?.querySelectorAll('.leg') || [])].map(n => n.textContent.trim());
+    cupPens.remove();
+
+    return { groupA1Title, groupA1Names, groupA2Names, cupRoundTitle, cupTeams, r4Col, r5Col, r5Scores };
   });
 
-  expect(check.groupA1Names).toEqual(['France', 'Belgium', 'Italy', 'Türkiye']);
-  expect(check.groupA2Names).toEqual(['Netherlands', 'Greece', 'Germany', 'Serbia']);
+  expect(check.groupA1Title).toBe('Grupo A1');
+  expect(check.groupA1Names).toEqual(['França', 'Bélgica', 'Itália', 'Turquia']);
+  expect(check.groupA2Names).toEqual(['Países Baixos', 'Grécia', 'Alemanha', 'Sérvia']);
   expect(check.cupRoundTitle).toBe('4ª Eliminatória');
   expect(check.cupTeams).toEqual(['Lusitânia Lourosa', 'FC Porto']);
+  expect(check.r4Col).toContain('PEN');
+  expect(check.r4Col).toContain('Ganhou');
+  expect(check.r4Col).not.toContain('Eliminado');
+  expect(check.r5Scores).toEqual(['0', '2']);
+  expect(check.r5Col).toContain('Ganhou');
 
   // Also verify Hub Editor exposes Taça de Portugal match_day sensor in the Bracket editor dropdown
   const editorErrors = await open(page, { mode: 'editor', lang: 'pt' });
@@ -488,4 +569,40 @@ test('Nations League groups sort properly & Taça de Portugal cup match_day sens
   });
   expect(editorOptions).toContain('sensor.soccer_live_por_taca_portugal');
   expect([...errors, ...editorErrors]).toEqual([]);
+});
+
+test('last match reads offline attributes and drops them on entity change', async ({ page }) => {
+  const errors = await open(page);
+  const values = await page.evaluate(async () => {
+    const card = document.createElement('soccer-live-last-match');
+    card.setConfig({ entity: 'sensor.first' });
+    card.hass = { ...window.__previewHass, states: {
+      'sensor.first': { state: 'ready', attributes: { matches: [], season_id: 2 } },
+    } };
+    document.body.append(card);
+    await card.updateComplete;
+    card.hass = { ...card.hass, states: {} };
+    await card.updateComplete;
+    const cached = card._attrs()?.season_id;
+    card.setConfig({ entity: 'sensor.second' });
+    await card.updateComplete;
+    return [cached, card._attrs() ?? null];
+  });
+  expect(values).toEqual([2, null]);
+  expect(errors).toEqual([]);
+});
+
+test('documentation preview renders all six modules and switches appearance', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('https://**', route => route.abort());
+  await page.goto(pathToFileURL(resolve('docs/preview.html')).href);
+  await page.selectOption('#language', 'pt');
+  await page.selectOption('#skin', 'light');
+  for (const type of ['team', 'last-match', 'team-form', 'standings', 'mini-standings', 'bracket']) {
+    const module = page.locator('soccer-live-hub soccer-live-' + type).first();
+    await expect(module.locator('ha-card').first()).toBeVisible();
+    expect(await module.evaluate(el => el._config.appearance)).toBe('light');
+  }
+  expect(errors).toEqual([]);
 });

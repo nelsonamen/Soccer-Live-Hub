@@ -4,8 +4,9 @@ import { skinStyles, applySkin } from "../../skins.js";
 import { renderCardError, renderSyncStatusOrEmpty } from "../card-error.js";
 import { soccerCardShellStyles } from "../card-shell.js";
 import { displayCompetitionName } from "../shared-competition.js";
-import { sortStandingsRows } from "../shared-standing.js";
-import { teamMatchesName } from "../shared-minimal-model.js";
+import { sortStandingsRows, standingsMatches } from "../shared-standing.js";
+import { teamMatchesName } from "../shared-match-result.js";
+import { formatGroupLabel, localizeTeamName } from "../shared-localization.js";
 
 class SoccerLiveMiniStandingsCard extends LitElement {
   static get properties() { return { hass: {}, _config: {}, _selectedGroup: { type: String } }; }
@@ -121,7 +122,11 @@ class SoccerLiveMiniStandingsCard extends LitElement {
 
     // Find active group
     const activeGroup = groups.find(g => g.name === this._selectedGroup) || groups[0];
-    const standings = sortStandingsRows(activeGroup ? (activeGroup.standings || []) : []);
+    const allMatches = standingsMatches(this.hass.states, stateObj.attributes, this._config.matches_entity);
+    const groupMatches = activeGroup?.name
+      ? allMatches.filter(m => !m?.group || String(m.group).toLowerCase() === String(activeGroup.name).toLowerCase())
+      : allMatches;
+    const standings = sortStandingsRows(activeGroup ? (activeGroup.standings || []) : [], { groupMatches: groupMatches });
 
     const maxRows = this._config.max_rows || standings.length;
     const myTeam = (this._config.highlight_team || '').toLowerCase();
@@ -159,7 +164,7 @@ class SoccerLiveMiniStandingsCard extends LitElement {
                 role="button" tabindex="0" aria-pressed="${g.name === activeGroup.name}"
                 @click=${() => this._selectGroup(g.name)}
                 @keydown=${e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this._selectGroup(g.name); } }}>
-                ${g.name}
+                ${formatGroupLabel(g.name, (k, vars) => this._t(k, vars), groups.length)}
               </span>
             `)}
           </div>
@@ -175,7 +180,7 @@ class SoccerLiveMiniStandingsCard extends LitElement {
           </tr>
           ${rows.map(row => {
             const isHl = myTeam && teamMatchesName(row.team_name || row.team, myTeam);
-            const played = (parseInt(row.wins)||0) + (parseInt(row.draws)||0) + (parseInt(row.losses)||0);
+            const played = row.played ?? row.games_played ?? ((parseInt(row.wins)||0) + (parseInt(row.draws)||0) + (parseInt(row.losses)||0));
             const gd = parseInt(row.goal_difference) || 0;
             const gdLabel = gd > 0 ? `+${gd}` : `${gd}`;
             const zoneColor = row.zone_color || null;
@@ -185,7 +190,7 @@ class SoccerLiveMiniStandingsCard extends LitElement {
                 <td class="left">
                   <div class="team-row">
                     ${row.team_logo ? html`<img class="team-logo" src="${row.team_logo}" alt="" @error=${e => e.target.style.display='none'}>` : ''}
-                    <span class="team-name">${row.team_name || ''}</span>
+                    <span class="team-name">${localizeTeamName(row.team_name || '', resolveLang(this.hass, this._config))}</span>
                   </div>
                 </td>
                 <td>${played || 0}</td>

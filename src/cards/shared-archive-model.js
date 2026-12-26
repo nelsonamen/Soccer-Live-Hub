@@ -1,3 +1,5 @@
+import { isTeamResultForSide, resolveMatchOutcome, sameTeamRef } from './shared-match-result.js';
+
 function seasonOf(match) {
   if (match?.season && match.season !== 'unknown') return String(match.season);
   const raw = String(match?.date_iso || match?.date || '');
@@ -61,25 +63,24 @@ export function historicalH2H(matches, homeTeam, awayTeam) {
 }
 
 export function archiveResult(match, teamName) {
-  const team = String(teamName || '').toLowerCase();
-  const homeName = String(match?.home_team || '').toLowerCase();
-  const awayName = String(match?.away_team || '').toLowerCase();
-  const same = (left, right) => (
-    left === right
-    || (left.length >= 4 && right.length >= 4 && (left.includes(right) || right.includes(left)))
-  );
-  const away = team && same(awayName, team);
-  const home = !team || same(homeName, team);
-  if (!home && !away) return null;
-  const own = Number(away ? match.away_score : match.home_score);
-  const other = Number(away ? match.home_score : match.away_score);
+  const team = String(teamName || '').trim();
+  const home = match?.home_team || '';
+  const away = match?.away_team || '';
+  const isAway = team ? sameTeamRef(away, team) : false;
+  const isHome = !team || sameTeamRef(home, team);
+  if (!isHome && !isAway) return null;
+  const outcome = resolveMatchOutcome(match, home, away);
+  const own = Number(isAway ? outcome.awayScore : outcome.homeScore);
+  const other = Number(isAway ? outcome.homeScore : outcome.awayScore);
   if (!Number.isFinite(own) || !Number.isFinite(other)) return null;
+  const resolved = team ? isTeamResultForSide(match, team) : (outcome.winnerSide === 'a' ? 'W' : outcome.winnerSide === 'b' ? 'L' : 'D');
+  const code = resolved ? resolved.toLowerCase() : (own > other ? 'w' : own < other ? 'l' : 'd');
   return {
-    code: own > other ? 'w' : own < other ? 'l' : 'd',
+    code,
     own,
     other,
-    venue: away ? 'away' : 'home',
-    opponent: away ? match.home_team : match.away_team,
+    venue: isAway ? 'away' : 'home',
+    opponent: isAway ? home : away,
   };
 }
 

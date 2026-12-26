@@ -19,6 +19,7 @@ import { isFinishedMatch, matchTimestamp, sortMatchesByStateAndDate } from '../s
 import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
 import { isPrematchState, renderPopupLineup, renderPopupSectionStyles, renderPopupTimeline } from '../shared-match-sections.js';
 import { filterByGroup } from '../shared-group-filter.js';
+import { resolveMatchOutcome } from '../shared-match-result.js';
 
 // Text-size presets for the compact list: [font-size px, row padding px].
 // Mirrors the Minimal card so the compact layout matches it.
@@ -322,11 +323,9 @@ class SoccerLiveMatchesCard extends LitElement {
   }
 
   _isWinner(match, side) {
-    if (match.state === 'pre') return null;
-    const h = parseInt(match.home_score);
-    const a = parseInt(match.away_score);
-    if (isNaN(h) || isNaN(a) || h === a) return null;
-    return side === 'home' ? h > a : a > h;
+    const outcome = resolveMatchOutcome(match);
+    if (!outcome.completed || !outcome.winnerSide) return null;
+    return side === 'home' ? outcome.winnerSide === 'home' : outcome.winnerSide === 'away';
   }
 
   _dayKey(match) {

@@ -1,12 +1,13 @@
 import { LitElement, html, css } from 'lit';
 import { t, resolveLang } from './i18n.js';
 import { blendHassSources } from "./cards/shared-source-blend.js";
-import { discoverSoccerModels, discoverSoccerTeams, renderAppearanceControl } from './cards/editor-helper.js';
+import { discoverSoccerModels, discoverSoccerTeams, matchesTeamSensor, renderAppearanceControl } from './cards/editor-helper.js';
 import { applySkin } from './skins.js';
 import { displayCompetitionName } from './cards/shared-competition.js';
+import { sameSensorTeam } from './cards/shared-match-result.js';
 
 console.info(
-  '%c SOCCER-LIVE-HUB %c v1.5.0-google-bracket Loaded successfully ',
+  `%c SOCCER-LIVE-HUB %c v${__HUB_VERSION__} Loaded successfully `,
   'background: #0284c7; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;',
   'color: #0284c7; font-weight: bold;'
 );
@@ -1143,19 +1144,17 @@ class SoccerLiveCard extends HTMLElement {
     }
     if (mod.entity) return mod.entity;
     const teamName = mod.team || this._config?.team || '';
-    const cleanTeam = teamName.toLowerCase().replace(/[^a-z0-9]/g, '');
     const type = normalizeCardType(mod.type || 'team');
     const models = discoverSoccerModels(this._hass, { ...this._config, team: teamName }) || {};
 
     if (['team', 'countdown', 'lineup', 'timeline', 'match-center', 'hub'].includes(type)) {
-      if (cleanTeam) {
+      if (teamName) {
         for (const [id, st] of Object.entries(this._hass?.states || {})) {
           if (!id.startsWith('sensor.')) continue;
           const stType = st?.attributes?.sensor_type;
           const cleanId = id.toLowerCase();
-          const attrTeam = (st?.attributes?.team_name || st?.attributes?.team || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           if (['team_matches_mixed', 'team_matches', 'team_match'].includes(stType) || cleanId.includes('next')) {
-            if (cleanId.includes(cleanTeam) || attrTeam.includes(cleanTeam)) return id;
+            if (matchesTeamSensor(id, st.attributes, teamName)) return id;
           }
         }
       }
@@ -1163,14 +1162,13 @@ class SoccerLiveCard extends HTMLElement {
     }
 
     if (type === 'last-match') {
-      if (cleanTeam) {
+      if (teamName) {
         for (const [id, st] of Object.entries(this._hass?.states || {})) {
           if (!id.startsWith('sensor.')) continue;
           const stType = st?.attributes?.sensor_type;
           const cleanId = id.toLowerCase();
-          const attrTeam = (st?.attributes?.team_name || st?.attributes?.team || '').toLowerCase().replace(/[^a-z0-9]/g, '');
           if (stType === 'last_match' || cleanId.includes('last')) {
-            if (cleanId.includes(cleanTeam) || attrTeam.includes(cleanTeam)) return id;
+            if (matchesTeamSensor(id, st.attributes, teamName)) return id;
           }
         }
       }
@@ -1252,24 +1250,20 @@ class SoccerLiveCard extends HTMLElement {
 
   _getActiveTeamLogo(teamName) {
     if (!teamName || teamName === 'Geral') return null;
-    const cleanTeam = teamName.toLowerCase().replace(/[^a-z0-9]/g, '');
 
     for (const [id, st] of Object.entries(this._hass?.states || {})) {
       if (!id.startsWith('sensor.')) continue;
       const attrs = st?.attributes || {};
-      const attrTeam = (attrs.team_name || attrs.team || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-      const cleanId = id.toLowerCase();
-
-      if (cleanTeam && (attrTeam.includes(cleanTeam) || cleanId.includes(cleanTeam))) {
+      if (matchesTeamSensor(id, attrs, teamName)) {
         if (attrs.team_logo && attrs.team_logo !== 'N/A') return attrs.team_logo;
 
         const matchPool = [...(attrs.matches || []), ...(attrs.upcoming_matches || []), ...(attrs.previous_matches || [])];
         for (const m of matchPool) {
           if (!m || typeof m !== 'object') continue;
-          if (m.home_team && m.home_team.toLowerCase().replace(/[^a-z0-9]/g, '').includes(cleanTeam) && m.home_logo) {
+          if (sameSensorTeam(m.home_team, teamName) && m.home_logo) {
             return m.home_logo;
           }
-          if (m.away_team && m.away_team.toLowerCase().replace(/[^a-z0-9]/g, '').includes(cleanTeam) && m.away_logo) {
+          if (sameSensorTeam(m.away_team, teamName) && m.away_logo) {
             return m.away_logo;
           }
         }
@@ -1299,7 +1293,7 @@ class SoccerLiveCard extends HTMLElement {
       </div>
       <div style="position:absolute;right:-10px;top:-10px;width:110px;height:110px;pointer-events:none;z-index:1;overflow:hidden;">
         ${teamLogo
-          ? `<img src="${teamLogo}" style="width:100%;height:100%;object-fit:contain;opacity:0.22;transform:rotate(12deg);filter:grayscale(10%);" />`
+          ? `<img src="${escapeHtml(teamLogo)}" alt="" style="width:100%;height:100%;object-fit:contain;opacity:0.22;transform:rotate(12deg);filter:grayscale(10%);" />`
           : `<div style="font-size:90px;opacity:0.12;transform:rotate(15deg);line-height:1;text-align:center;">⚽</div>`}
       </div>
     `;

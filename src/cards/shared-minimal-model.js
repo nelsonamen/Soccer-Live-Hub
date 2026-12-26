@@ -1,6 +1,8 @@
 // Pure, lit-free logic for the Minimal card variants, so live priority, form,
 // standings and variant/sensor rules can be unit-tested without rendering.
 import { sortStandingsRows } from './shared-standing.js';
+import { normalizeTeamName, teamMatchesName, isTeamResultForSide } from './shared-match-result.js';
+export { normalizeTeamName, teamMatchesName };
 
 /** Pick the match to feature: a live one first, then the next upcoming, then a
  * pre match / next_match. Live wins even when upcoming_matches also exists. */
@@ -21,53 +23,6 @@ export function nextWhenKind(m) {
   if (m.time_tbd) return "tbd";
   const time = m.date_iso || (m.date || "").split(" ")[1];
   return time ? "time" : "date";
-}
-
-/** Normalise a team name: lowercase, strip accents/punctuation, collapse spaces. */
-export function normalizeTeamName(s) {
-  return (s || "")
-    .toString()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-const CLUB_FILLER_TOKENS = new Set([
-  'fc', 'cf', 'sc', 'sl', 'cp', 'cd', 'ud', 'gd', 'ac', 'as', 'rc', 'afc',
-  'fk', 'sk', 'bk', 'if', 'clube', 'club', 'de', 'do', 'da',
-]);
-const RESERVE_TOKENS = new Set([
-  'b', 'ii', 'u23', 'u21', 'u19', 'u18', 'u17',
-  'women', 'femenino', 'feminino', 'vrouwen', 'frauen',
-]);
-
-function coreTeamTokens(normalized) {
-  const tokens = normalized ? normalized.split(' ').filter(Boolean) : [];
-  const filtered = tokens.filter(tok => !CLUB_FILLER_TOKENS.has(tok));
-  return filtered.length ? filtered : tokens;
-}
-
-/**
- * Whether a team name refers to the tracked team, avoiding substring false
- * positives (e.g. "Inter" vs "Internacional") and reserve-team mismatches
- * ("FC Porto" vs "FC Porto B"), while matching common club prefixes
- * ("FC Porto" vs "Porto", "Sporting CP" vs "Sporting Clube de Portugal").
- */
-export function teamMatchesName(name, tracked) {
-  const a = normalizeTeamName(name);
-  const b = normalizeTeamName(tracked);
-  if (!a || !b) return false;
-  if (a === b) return true;
-  const rawA = a.split(' ');
-  const rawB = b.split(' ');
-  const resA = rawA.filter(tok => RESERVE_TOKENS.has(tok)).join(' ');
-  const resB = rawB.filter(tok => RESERVE_TOKENS.has(tok)).join(' ');
-  if (resA !== resB) return false;
-  const at = coreTeamTokens(a);
-  const bt = coreTeamTokens(b);
-  const subset = (x, y) => x.every((t) => y.includes(t));
-  return subset(at, bt) || subset(bt, at);
 }
 
 /** Whether the given side of a match is the tracked team. Prefers ids. */
@@ -96,13 +51,9 @@ export function computeForm(attrs, trackedTeam, max = 10) {
     : (Array.isArray(a.matches) ? a.matches : []).filter((m) => m.state === "post");
   const results = [];
   for (const m of finished) {
-    const isHome = matchSideIsTeam(m, "home", tracked);
-    const isAway = matchSideIsTeam(m, "away", tracked);
-    if (!isHome && !isAway) continue;
-    const hs = parseInt(m.home_score, 10);
-    const as = parseInt(m.away_score, 10);
-    if (Number.isNaN(hs) || Number.isNaN(as)) continue;
-    results.push(hs === as ? "D" : (((isHome && hs > as) || (isAway && as > hs)) ? "W" : "L"));
+    const res = isTeamResultForSide(m, tracked);
+    if (!res) continue;
+    results.push(res);
     if (results.length >= max) break;
   }
   if (!results.length) return null;

@@ -7,11 +7,14 @@ import {
   normalizeBracketRounds,
   alignBracketRounds,
   sortBracketRounds,
+  splitBracketTracks,
+  groupParallelRoundByDivision,
   shouldConnectRounds,
   classifyTieState,
   extractRawBracketRounds,
   buildRoundsFromMatches,
 } from '../../src/cards/Bracket/bracket-model.js';
+import { extractSeasonContext } from '../../src/cards/shared-match-result.js';
 import { t } from '../../src/i18n.js';
 
 const pt = (k, vars) => t(k, 'pt', vars);
@@ -35,14 +38,15 @@ test('resolveRoundInfo handles UCL, Nations League, and Taça de Portugal stage 
   assert.equal(en(r4.key, r4.vars), 'Round 4');
 });
 
-test('formatBracketRoundLabel falls back cleanly from generic names to tie metadata and count', () => {
+test('formatBracketRoundLabel uses metadata only and never guesses round names from array length', () => {
   assert.equal(
     formatBracketRoundLabel({ name: 'Chave', ties: [{ season_info: 'quarterfinals' }] }, pt),
     'Quartos de final'
   );
+  // Generic/unknown round with 2 ties must NOT be mislabeled Semifinals
   assert.equal(
     formatBracketRoundLabel({ name: 'Unknown', ties: [{}, {}] }, pt),
-    'Meias-finais'
+    'Eliminatórias'
   );
   assert.equal(
     formatBracketRoundLabel({ name: '3rd Place', ties: [{}] }, pt),
@@ -50,18 +54,22 @@ test('formatBracketRoundLabel falls back cleanly from generic names to tie metad
   );
   assert.equal(formatBracketRoundLabel({ name: 'League Phase' }, en), 'League Phase');
   assert.equal(formatBracketRoundLabel({ name: 'Group Stage' }, pt), 'Fase de Grupos');
+  assert.equal(
+    formatBracketRoundLabel({ name: 'Promotionrelegation Playoffs', ties: [{}] }, pt),
+    'Play-offs de subida/descida'
+  );
 });
 
-test('sortBracketRounds partitions 22/23 ties and ranks numbered cup rounds before Final', () => {
+test('sortBracketRounds never slices arrays by length and ranks numbered cup rounds before Final', () => {
   const ties22 = Array.from({ length: 22 }, (_, i) => ({ id: i }));
-  const partitioned = sortBracketRounds([
+  const keptWhole = sortBracketRounds([
     { name: 'Final', size: 1, ties: [{ id: 'f' }] },
     { name: 'Quadro eliminatório', size: 22, ties: ties22 },
   ]);
-  assert.deepEqual(
-    partitioned.map(r => [r.name, r.ties.length]),
-    [['Knockout Playoffs', 8], ['Round of 16', 8], ['Quarterfinals', 4], ['Semifinals', 2], ['Final', 1]]
-  );
+  // Without per-tie phase metadata, ties must NOT be sliced by array count
+  assert.equal(keptWhole.length, 2);
+  assert.ok(keptWhole.some(r => r.ties.length === 22));
+  assert.ok(keptWhole.some(r => r.name === 'Final' && r.ties.length === 1));
 
   // Numbered Taça de Portugal early round with 1 tracked match must still rank before Final
   const cup = sortBracketRounds([
@@ -234,69 +242,76 @@ test('Nations League disjoint C/D play-outs are not mislabeled Semifinals and do
   assert.equal(shouldConnectRounds(sorted[0], sorted[1]), false);
 });
 
-test('Nations League 16 avos-de-final bucket resolves to Quartos de final and keeps Play-offs second', () => {
-  const nlTies16 = Array.from({ length: 16 }, (_, i) => ({
-    team_a: { name: i === 0 ? 'Netherlands' : `TeamA${i}`, abbrev: i === 0 ? 'NED' : `A${i}` },
-    team_b: { name: i === 0 ? 'Portugal' : `TeamB${i}`, abbrev: i === 0 ? 'POR' : `B${i}` },
-  }));
-  const playoutTies = [
+test('season window filters out previous-edition C/D play-offs and separates parallel promotion/relegation play-offs', () => {
+  const seasonContext = extractSeasonContext({
+    league_info: [{ name: 'UEFA Nations League', startDate: '01-06-2026', endDate: '01-07-2027' }],
+  });
+  const raw = extractRawBracketRounds(
     {
-      team_a: { name: 'Gibraltar', abbrev: 'GIB' },
-      team_b: { name: 'Latvia', abbrev: 'LVA' },
-      leg1: { state: 'post', home_team: 'Gibraltar', away_team: 'Latvia', home_score: 0, away_score: 1 },
-      leg2: { state: 'post', home_team: 'Latvia', away_team: 'Gibraltar', home_score: 1, away_score: 0 },
-      completed: true,
-      winner_team: 'Latvia',
+      competition_name: 'UEFA Nations League',
+      league_info: [{ name: 'UEFA Nations League', startDate: '01-06-2026', endDate: '01-07-2027' }],
+      rounds: [
+        {
+          name: 'Promotionrelegation Playoffs',
+          ties: [
+            { team_a: { name: 'Cyprus' }, team_b: { name: 'North Macedonia' }, division: 'B/C', leg1: { state: 'pre', date_iso: '2027-03-25T19:45:00Z' }, leg2: { state: 'pre', date_iso: '2027-03-28T19:45:00Z' } },
+            { team_a: { name: 'Hungary' }, team_b: { name: 'Serbia' }, division: 'A/B', leg1: { state: 'pre', date_iso: '2027-03-25T19:45:00Z' }, leg2: { state: 'pre', date_iso: '2027-03-28T19:45:00Z' } },
+          ],
+        },
+        {
+          name: 'Quarterfinals',
+          ties: [
+            { team_a: { name: 'Netherlands' }, team_b: { name: 'Portugal' }, leg1: { state: 'pre', date_iso: '2027-03-25T19:45:00Z' }, leg2: { state: 'pre', date_iso: '2027-03-28T19:45:00Z' } },
+          ],
+        },
+        {
+          name: 'Semifinals',
+          ties: [
+            // Previous 2024-25 edition C/D play-offs played in March 2026 -> must be excluded by seasonWindow
+            { team_a: { name: 'Gibraltar' }, team_b: { name: 'Latvia' }, leg1: { state: 'post', date_iso: '2026-03-26T17:00:00Z', home_score: 0, away_score: 1 }, leg2: { state: 'post', date_iso: '2026-03-31T17:00:00Z', home_score: 1, away_score: 0 } },
+            { team_a: { name: 'Malta' }, team_b: { name: 'Luxembourg' }, leg1: { state: 'post', date_iso: '2026-03-26T17:00:00Z', home_score: 0, away_score: 2 }, leg2: { state: 'post', date_iso: '2026-03-31T17:00:00Z', home_score: 3, away_score: 0 } },
+          ],
+        },
+      ],
     },
-  ];
-  const scheduleMatches = [
-    {
-      home_team: 'Netherlands',
-      away_team: 'Portugal',
-      state: 'pre',
-      season_info: 'Quarterfinals',
-      date_iso: '2027-03-27T19:45:00Z',
-    },
-  ];
-
-  const sorted = sortBracketRounds(
-    [
-      { name: '16 avos-de-final', ties: nlTies16 },
-      { name: 'Semifinals', ties: playoutTies },
-    ],
-    { matches: scheduleMatches, competition: 'UEFA Nations League' }
+    [],
+    { seasonContext }
   );
 
-  assert.equal(sorted.length, 2);
-  assert.equal(formatBracketRoundLabel(sorted[0], pt), 'Quartos de final');
-  assert.equal(formatBracketRoundLabel(sorted[1], pt), 'Play-offs');
-  assert.ok(sorted.every(r => formatBracketRoundLabel(r, pt) !== '16 avos-de-final'));
+  const sorted = sortBracketRounds(raw, { seasonContext });
+  const { mainRounds, parallelRounds } = splitBracketTracks(sorted);
+  assert.equal(mainRounds.length, 1);
+  assert.equal(formatBracketRoundLabel(mainRounds[0], pt), 'Quartos de final');
+  assert.equal(parallelRounds.length, 1);
+  assert.equal(formatBracketRoundLabel(parallelRounds[0], pt), 'Play-offs de subida/descida');
+  assert.equal(shouldConnectRounds(parallelRounds[0], mainRounds[0]), false);
+  assert.deepEqual(
+    groupParallelRoundByDivision(parallelRounds[0]).map(g => g.division),
+    ['A/B', 'B/C']
+  );
 });
 
-test('Nations League splits 16-tie bucket cleanly when full schedule provides distinct phases', () => {
-  const ties = [
-    { team_a: { name: 'Netherlands' }, team_b: { name: 'Portugal' } },
-    { team_a: { name: 'Belgium' }, team_b: { name: 'Germany' } },
-    { team_a: { name: 'Cyprus' }, team_b: { name: 'North Macedonia' } },
-    { team_a: { name: 'Belarus' }, team_b: { name: 'Israel' } },
-  ];
-  const matches = [
-    { home_team: 'Netherlands', away_team: 'Portugal', season_info: 'Quarterfinals' },
-    { home_team: 'Belgium', away_team: 'Germany', season_info: 'Quarterfinals' },
-    { home_team: 'Cyprus', away_team: 'North Macedonia', season_info: 'Knockout Playoffs' },
-    { home_team: 'Belarus', away_team: 'Israel', season_info: 'Knockout Playoffs' },
-  ];
-
-  const sorted = sortBracketRounds(
-    [{ name: '16 avos-de-final', ties }],
-    { matches, competition: 'UEFA Nations League' }
-  );
-
-  assert.equal(sorted.length, 2);
-  assert.equal(formatBracketRoundLabel(sorted[0], pt), 'Quartos de final');
-  assert.equal(sorted[0].ties.length, 2);
-  assert.equal(formatBracketRoundLabel(sorted[1], pt), 'Play-offs');
-  assert.equal(sorted[1].ties.length, 2);
+test('disjoint Semifinals played before Quarterfinals are reclassified off the main track even without seasonWindow', () => {
+  const sorted = sortBracketRounds([
+    {
+      name: 'Quarterfinals',
+      ties: [
+        { team_a: { name: 'Netherlands' }, team_b: { name: 'Portugal' }, leg1: { state: 'pre', date_iso: '2027-03-25T19:45:00Z' } },
+      ],
+    },
+    {
+      name: 'Semifinals',
+      ties: [
+        { team_a: { name: 'Gibraltar' }, team_b: { name: 'Latvia' }, leg1: { state: 'post', date_iso: '2026-03-31T17:00:00Z', home_score: 0, away_score: 1 } },
+      ],
+    },
+  ]);
+  const { mainRounds, parallelRounds } = splitBracketTracks(sorted);
+  assert.equal(mainRounds.length, 1);
+  assert.equal(formatBracketRoundLabel(mainRounds[0], pt), 'Quartos de final');
+  assert.equal(parallelRounds.length, 1);
+  assert.notEqual(formatBracketRoundLabel(parallelRounds[0], pt), 'Meias-finais');
+  assert.equal(shouldConnectRounds(mainRounds[0], parallelRounds[0]), false);
 });
 
 test('Taça de Portugal cup round labels and match-based bracket synthesis work across formats', () => {

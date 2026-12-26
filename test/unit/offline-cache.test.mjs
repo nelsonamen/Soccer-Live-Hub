@@ -69,3 +69,18 @@ test('clearAll removes every Soccer Live cache entry', () => {
   assert.equal(OfflineCache.get('sensor.two'), null);
   assert.equal(localStorage.getItem('unrelated'), 'keep');
 });
+
+test('partial sensor context checks each known field and rejects changed seasons', () => {
+  const data = { league_id: 7, season: '2026-27', team_id: 8, matches: [] };
+  OfflineCache.set('sensor.team', data);
+  assert.deepEqual(OfflineCache.get('sensor.team', { competition_id: '7' })?.data, data);
+  assert.equal(OfflineCache.get('sensor.team', null, { season: '2025-26' }), null);
+  assert.deepEqual(OfflineCache.get('sensor.team')?.data, data);
+  assert.equal(OfflineCache.get('sensor.team', { season: '2027-28' }), null);
+  assert.equal(OfflineCache.get('sensor.team'), null);
+});
+
+test('rejects reassigned entities even with the same season', () => {
+  OfflineCache.set('sensor.team', { config_entry_id: 'old', season_id: 4 });
+  assert.equal(OfflineCache.get('sensor.team', { config_entry_id: 'new', season_id: 4 }), null);
+});

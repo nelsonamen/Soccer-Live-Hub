@@ -19,7 +19,7 @@ A clean, modular, and fast Home Assistant Lovelace card for tracking live footba
 - **Hierarchical Navigation**:
   - **Level 1 (Teams)**: Switch between configured clubs or national teams.
   - **Level 2 (Competitions)**: Filter content by league or cup.
-  - **Level 3 (Modules)**: Toggle between Next Match, Standings, Last Match, and Team Form.
+  - **Level 3 (Modules)**: Switch between the six modules listed below.
 - **Visual UI Editor**: Configure everything directly in the Home Assistant dashboard editor with live preview synchronization and module options.
 - **Dynamic Team Watermark**: Subtle crest background in the card header.
 - **Multilingual**: Supports English, Português, Español, Français, Deutsch, Italiano, and Nederlands.
@@ -78,6 +78,26 @@ Requires sensor entities provided by:
    - Set an optional **Category / Competition** to group the module under a specific tab (e.g., *Primeira Liga*, *UEFA Champions League*). If left blank, the card automatically detects the competition!
 
 ---
+
+## YAML and sensor selection
+
+See [CARDS.yaml](CARDS.yaml) for a complete Hub configuration and standalone examples.
+Replace the example entity IDs with those in your Home Assistant installation.
+When several sensors represent the same club, select the intended entity explicitly.
+
+For knockout competitions, use the bracket entity with the competition calendar.
+If there is no bracket sensor, select the competition's all-matches sensor directly.
+A unique match-day sensor from the same integration entry can supply missing fixture
+metadata and head-to-head results. Set `matches_entity` explicitly when ambiguous.
+If the provider omits shootout scores, qualification may be inferred from the next
+round, but the shootout score remains unknown.
+
+## Local verification
+
+Use Node.js 24 and run `npm ci`, `npm run build`, `npm test` and
+`npm run smoke:preview`. Install Chromium with `npx playwright install chromium`
+before running `npm run test:visual`. Open [the local preview](docs/preview.html)
+after building to inspect all six modules with sample data.
 
 ## Support
 

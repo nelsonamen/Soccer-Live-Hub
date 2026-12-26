@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Soccer Live Card preview</title>
+  <title>Soccer Live Hub preview</title>
   <style>
     :root {
       --primary-text-color: #f8fafc;
@@ -129,7 +129,7 @@
       white-space: nowrap;
     }
 
-    soccer-live-card,
+    soccer-live-hub,
     ha-card {
       display: block;
     }
@@ -145,18 +145,14 @@
 <body>
   <header>
     <div>
-      <h1>Soccer Live Card preview</h1>
+      <h1>Soccer Live Hub preview</h1>
       <div class="sub">Local fixture page for screenshots and visual regression checks.</div>
     </div>
     <div class="controls">
       <select id="skin">
         <option value="dark">dark</option>
         <option value="light">light</option>
-        <option value="orange">orange</option>
-        <option value="red-white">red-white</option>
-        <option value="blue-red">blue-red</option>
-        <option value="neon">neon</option>
-        <option value="gold">gold</option>
+        <option value="ha">Home Assistant</option>
       </select>
       <select id="language">
         <option value="en">English</option>
@@ -172,9 +168,9 @@
 
   <main>
     <div class="note">
-      Run <code>npm run preview</code> and open this page. It loads
+      Run <code>npm run build</code> and open this page. It loads
       <code>../dist/soccer-live-hub.bundle.js</code> and uses mock Home Assistant sensor states,
-      including empty, unavailable, missing-logo and long-name edge cases.
+      including missing logos and long names.
     </div>
     <div id="grid" class="grid"></div>
   </main>
@@ -611,37 +607,13 @@
 
     const cards = [
       ["Team", "team", { entity: "sensor.preview_team", show_previous_matches: true, show_form_trend: true }],
-      ["Countdown", "countdown", { entity: "sensor.preview_team" }],
       ["Last Match", "last-match", { entity: "sensor.preview_team" }],
-      ["Match Center", "match-center", { entity: "sensor.preview_team" }, "wide"],
-      ["Match Hub", "hub", { entity: "sensor.preview_team" }, "wide"],
-      ["Matches", "matches", { entity: "sensor.preview_matches", max_events_visible: 5 }],
-      ["Matches · compact", "matches", { entity: "sensor.preview_matches", compact: true }],
-      ["Ticker", "ticker", { entity: "sensor.preview_matches", auto_scroll: false }],
-      ["Team Competitions", "team-competitions", { entity: "sensor.preview_matches" }, "wide"],
       ["Team Form", "team-form", { entity: "sensor.preview_team", team_name: "Netherlands" }],
-      ["Club", "club", { entity: "sensor.preview_club" }],
-      ["Multi Team", "multi-team", { entities: ["sensor.preview_team", "sensor.preview_matches"], title: "My teams" }],
       ["Standings", "standings", { entity: "sensor.preview_standings", max_teams_visible: 4 }],
-      ["Competition Race", "race", { entity: "sensor.preview_standings", highlight_team: "Netherlands" }],
       ["Mini Standings", "mini-standings", { entity: "sensor.preview_standings", max_rows: 4, highlight_team: "Netherlands" }],
-      ["Top Scorers", "scorers", { entity: "sensor.preview_scorers" }],
-      ["News", "news", { entity: "sensor.preview_news" }],
       ["Bracket · List", "bracket", { entity: "sensor.preview_bracket", style: "list" }, "wide"],
       ["Bracket · WK Tree + Groups + Schedule", "bracket", { entity: "sensor.preview_bracket_wk", style: "tree", my_team: "Netherlands", groups_entity: "sensor.preview_bracket_groups", matches_entity: "sensor.preview_bracket_matches" }, "wide"],
-      ["Lineup", "lineup", { entity: "sensor.preview_team" }],
-      ["Timeline", "timeline", { entity: "sensor.preview_team" }],
-      ["Minimal · fixtures", "minimal", { entity: "sensor.preview_team", show: "all", my_team: "Netherlands" }, "wide"],
-      ["Minimal · next", "minimal", { entity: "sensor.preview_team", variant: "next" }],
-      ["Minimal · standings", "minimal", { entity: "sensor.preview_standings", variant: "standings", my_team: "Netherlands" }],
-      ["Minimal · form", "minimal", { entity: "sensor.preview_team", variant: "form", my_team: "Netherlands" }],
-      ["Diagnostics", "diagnostics", { entity: "sensor.preview_diagnostics" }],
-      ["Matchday", "matchday", { entity: "sensor.preview_team" }],
-      ["Archive", "archive", { entity: "sensor.preview_team", team_name: "Netherlands" }],
       ["Team · long names / no logos", "team", { entity: "sensor.preview_missing_logos" }, "wide"],
-      ["Matches · empty", "matches", { entity: "sensor.preview_empty" }],
-      ["Ticker · no live matches", "ticker", { entity: "sensor.preview_live_empty", filter: "live", hide_when_empty: false }],
-      ["Diagnostics · unavailable", "diagnostics", { entity: "sensor.preview_unavailable" }]
     ];
 
     const hass = {
@@ -669,8 +641,8 @@
             <span class="tag">${cardType}</span>
           </div>
         `;
-        const card = document.createElement("soccer-live-card");
-        card.setConfig({ type: "custom:soccer-live-card", card_type: cardType, skin, language, ...config });
+        const card = document.createElement("soccer-live-hub");
+        card.setConfig({ type: "custom:soccer-live-hub", card_type: cardType, appearance: skin, language, ...config });
         card.hass = hass;
         panel.appendChild(card);
         grid.appendChild(panel);

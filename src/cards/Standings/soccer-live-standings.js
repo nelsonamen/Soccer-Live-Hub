@@ -4,8 +4,10 @@ import { skinStyles, applySkin } from "../../skins.js";
 import { renderSyncStatus } from "../card-error.js";
 import { raceModel } from "../shared-race-model.js";
 import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
-import { sortStandingsRows } from '../shared-standing.js';
-import { teamMatchesName } from '../shared-minimal-model.js';
+import { sortStandingsRows, standingsMatches } from '../shared-standing.js';
+import { teamMatchesName } from '../shared-match-result.js';
+import { formatGroupLabel, localizeTeamName } from '../shared-localization.js';
+import { resolveRoundInfo } from '../Bracket/bracket-model.js';
 
 // Generate an inclusive integer range
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -335,20 +337,20 @@ class SoccerLiveStandingsCard extends LitElement {
 
   _translatePhase(phase) {
     if (!phase) return '';
+    const lower = String(phase).trim().toLowerCase();
     const map = {
       'regular-season': this._t('phase.regular_season'),
       'regular season': this._t('phase.regular_season'),
       'group-stage': this._t('phase.group_stage'),
       'group stage': this._t('phase.group_stage'),
-      'league-phase': this._t('phase.league_phase') || 'Fase de Liga',
-      'league phase': this._t('phase.league_phase') || 'Fase de Liga',
+      'league-phase': this._t('phase.league_phase'),
+      'league phase': this._t('phase.league_phase'),
       'playoffs': this._t('phase.playoffs'),
-      'knockout phase': 'Fase de Eliminação',
-      'quarter-finals': 'Quartos de Final',
-      'semi-finals': 'Meias Finais',
-      'final': 'Final',
     };
-    return map[String(phase).toLowerCase()] || phase;
+    if (map[lower]) return map[lower];
+    const info = resolveRoundInfo(phase);
+    if (info.key) return this._t(info.key, info.vars);
+    return info.fallback || phase;
   }
 
   _shouldShowPhase(phase) {
@@ -392,8 +394,16 @@ class SoccerLiveStandingsCard extends LitElement {
     return 'zone-default';
   }
 
-  _sortStandings(standings) {
-    return sortStandingsRows(standings);
+  _sortStandings(standings, groupMatches = null) {
+    return sortStandingsRows(standings, { groupMatches });
+  }
+
+  _teamLabel(name) {
+    return localizeTeamName(name, resolveLang(this.hass, this._config));
+  }
+
+  _groupLabel(name, totalGroups = 1) {
+    return formatGroupLabel(name, (k, vars) => this._t(k, vars), totalGroups);
   }
 
   _currentGroup(standingsGroups) {
@@ -416,9 +426,13 @@ class SoccerLiveStandingsCard extends LitElement {
       ? rawSeasonName.replace(stateObj.attributes.league_name, leagueAbbr).trim()
       : rawSeasonName;
     const standingsGroups = stateObj.attributes.standings_groups || [];
+    const groupMatches = standingsMatches(this.hass.states, stateObj.attributes, this._config.matches_entity);
     const showAllGroups = !this.selectedGroup && standingsGroups.length > 1;
     const standingsGroup = this._currentGroup(standingsGroups);
-    const filteredStandings = this._sortStandings(standingsGroup ? standingsGroup.standings : [], seasonName);
+    const activeMatches = standingsGroup?.name
+      ? groupMatches.filter(m => !m?.group || String(m.group).toLowerCase() === String(standingsGroup.name).toLowerCase())
+      : groupMatches;
+    const filteredStandings = this._sortStandings(standingsGroup ? standingsGroup.standings : [], activeMatches);
 
     const total = filteredStandings.length;
     // No table yet: show the integration's first-fetch / provider status text
@@ -431,7 +445,10 @@ class SoccerLiveStandingsCard extends LitElement {
     const tableHeight = maxVisible * 48 + 50;
 
     const allRows = showAllGroups
-      ? standingsGroups.flatMap(g => this._sortStandings(g.standings || [], seasonName))
+      ? standingsGroups.flatMap(g => {
+          const gMatches = groupMatches.filter(m => !m?.group || !g?.name || String(m.group).toLowerCase() === String(g.name).toLowerCase());
+          return this._sortStandings(g.standings || [], gMatches);
+        })
       : filteredStandings;
 
     // Positie van het uitgelichte team
@@ -468,7 +485,7 @@ class SoccerLiveStandingsCard extends LitElement {
         ` : ''}
 
         ${showAllGroups
-          ? this._renderGroupsGrid(standingsGroups, seasonName)
+          ? this._renderGroupsGrid(standingsGroups, groupMatches)
           : html`
             <div class="table-wrap" style="max-height: ${tableHeight}px;">
               ${this._renderFullTable(filteredStandings, total)}
@@ -483,7 +500,7 @@ class SoccerLiveStandingsCard extends LitElement {
           </div>
         ` : ''}
 
-        ${this._renderLegend(standingsGroup)}
+        ${this._renderLegend(standingsGroup, filteredStandings)}
       </ha-card>
     `;
   }
@@ -581,16 +598,17 @@ class SoccerLiveStandingsCard extends LitElement {
             const d = num(team.draws);
             const l = num(team.losses);
             const gd = num(team.goal_difference);
-            const played = (w !== null && d !== null && l !== null) ? (w + d + l) : null;
+            const played = team.played ?? team.games_played ?? ((w !== null && d !== null && l !== null) ? (w + d + l) : null);
             const gdClass = gd === null ? '' : (gd > 0 ? 'gd-pos' : (gd < 0 ? 'gd-neg' : ''));
             const gdLabel = gd === null ? '-' : (gd > 0 ? `+${gd}` : `${gd}`);
+            const displayTeam = this._teamLabel(team.team_name);
             return html`
               <tr class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
                 <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
                 <td class="team-cell">
-                  <img src="${team.team_logo}" alt="${team.team_name}" />
+                  <img src="${team.team_logo}" alt="${displayTeam}" />
                   <div class="tname-group">
-                    <span class="tname">${team.team_name}</span>
+                    <span class="tname">${displayTeam}</span>
                     ${this.showGoalsFor && team.goals_for && parseInt(team.goals_for) >= 0 ? html`<span class="goals-for-hint">⚽ ${team.goals_for}</span>` : ''}
                   </div>
                 </td>
@@ -630,12 +648,13 @@ class SoccerLiveStandingsCard extends LitElement {
             const gdClass = gd === null ? '' : (gd > 0 ? 'gd-pos' : (gd < 0 ? 'gd-neg' : ''));
             const gdLabel = gd === null ? '-' : (gd > 0 ? `+${gd}` : `${gd}`);
             const isHighlighted = this.highlightTeam && teamMatchesName(team.team_name, this.highlightTeam);
+            const displayTeam = this._teamLabel(team.team_name);
             return html`
               <tr class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
                 <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
                 <td class="team-cell">
-                  <img src="${team.team_logo}" alt="${team.team_name}" />
-                  <span class="tname">${team.team_name}</span>
+                  <img src="${team.team_logo}" alt="${displayTeam}" />
+                  <span class="tname">${displayTeam}</span>
                 </td>
                 <td class="${gdClass}">${gdLabel}</td>
                 <td class="points-cell">${team.points ?? '-'}</td>
@@ -698,10 +717,13 @@ class SoccerLiveStandingsCard extends LitElement {
     `;
   }
 
-  _renderLegend(standingsGroup) {
-    // Build legend from ESPN zone data when available
+  _renderLegend(standingsGroup, sortedStandings = null) {
+    // Build legend from ESPN zone data when available (use sorted rows).
     const espnZones = new Map();
-    for (const team of (standingsGroup && standingsGroup.standings || [])) {
+    const list = Array.isArray(sortedStandings) && sortedStandings.length
+      ? sortedStandings
+      : (standingsGroup && standingsGroup.standings || []);
+    for (const team of list) {
       if (team.zone_color && team.zone_label && !espnZones.has(team.zone_label)) {
         espnZones.set(team.zone_label, { color: team.zone_color, abbrev: team.zone_abbrev });
       }
@@ -739,17 +761,18 @@ class SoccerLiveStandingsCard extends LitElement {
     `;
   }
 
-  _renderGroupsGrid(standingsGroups, seasonName) {
+  _renderGroupsGrid(standingsGroups, groupMatches = []) {
     const isCupGroup = this._isCupGroupStage();
     return html`
       <div class="groups-grid ${isCupGroup ? 'groups-grid-cup' : ''}">
         ${standingsGroups.map(g => {
-          const sorted = this._sortStandings(g.standings || [], seasonName);
+          const gMatches = groupMatches.filter(m => !m?.group || !g?.name || String(m.group).toLowerCase() === String(g.name).toLowerCase());
+          const sorted = this._sortStandings(g.standings || [], gMatches);
           const notStarted = this._groupHasNoMatches(sorted);
           return html`
             <div class="group-cell ${notStarted ? 'group-cell-pending' : ''}">
               <div class="group-title">
-                <span>${g.name}</span>
+                <span>${this._groupLabel(g.name, standingsGroups.length)}</span>
                 ${notStarted ? html`<span class="group-pending-badge">${this._t('hero.not_started')}</span>` : ''}
               </div>
               ${this._renderCompactTable(sorted, sorted.length)}

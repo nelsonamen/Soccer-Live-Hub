@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.69.0
+
+- Separate knockout rounds from parallel play-offs using dated fixtures and season boundaries.
+- Resolve tied standings using the linked competition calendar when the standings sensor has no games.
+- Handle extra time, shootouts and inferred qualification when the provider omits the winner.
+- Localise phase labels and national teams. Improve sensor matching and offline data isolation.
+- Align the package, browser banner, configuration examples and preview with Soccer Live Hub.
+
+## v3.68.0 (2026-12-21)
+
+- Added Portuguese cup support and revised Nations League rounds and group standings.
+- Earlier Hub releases are listed at [GitHub Releases](https://github.com/nelsonamen/Soccer-Live-Hub/releases).
+
+### Original Soccer Live Card history
+
+
 ## v3.59.1 (2026-10-05)
 
 - Matches and Bracket editors: the entity dropdowns filtered sensors by their English entity_id (e.g. `..._all_...`), so localized entity_ids like the German `..._alle_spiele` never appeared and the field stayed empty. They now also match on the `sensor_type` attribute (language-independent), so Soccer Live sensors show up in every language (#28)

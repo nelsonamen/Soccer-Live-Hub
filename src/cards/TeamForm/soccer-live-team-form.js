@@ -8,7 +8,7 @@ import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from '../ca
 import { renderLoading } from '../loading-spinner.js';
 import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from '../shared-header.js';
 import { soccerCardShellStyles } from '../card-shell.js';
-import { teamMatchesName } from '../shared-minimal-model.js';
+import { teamMatchesName, isTeamResultForSide } from '../shared-match-result.js';
 
 class SoccerLiveTeamFormCard extends LitElement {
   static get properties() {
@@ -73,11 +73,11 @@ class SoccerLiveTeamFormCard extends LitElement {
     let attrs = null;
 
     if (!s) {
-      const c = OfflineCache.get(entityId);
+      const c = OfflineCache.get(entityId, null, this._config);
       if (c?.data?.previous_matches) attrs = c.data;
       else return renderCardError('', this._t('ui.entity_not_found'), entityId, this._t('ui.check_entity_config'));
     } else if (s.state === 'unavailable') {
-      const c = OfflineCache.get(entityId);
+      const c = OfflineCache.get(entityId, s.attributes, this._config);
       if (c?.data?.previous_matches) attrs = c.data;
       else return renderCardError('', this._t('ui.sensor_unavailable'), this._t('ui.sensor_unavailable_hint'), this._t('ui.restart_ha'));
     } else {
@@ -112,13 +112,10 @@ class SoccerLiveTeamFormCard extends LitElement {
     const standingSummary = standingText(next, standingSide, k => this._t(k));
     const hideHeader = this._config.hide_header !== false;
 
-    // Compute W/D/L per previous match (oldest → newest)
+    // Compute W/D/L per previous match (oldest → newest) via unified outcome resolver
     const results = [...prev].reverse().map(m => {
-      const isHome = tracked && teamMatchesName(m.home_team, tracked);
-      const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
-      if (isNaN(hs) || isNaN(as_)) return null;
-      if (hs === as_) return { r: 'D', m };
-      return { r: ((isHome && hs > as_) || (!isHome && as_ > hs)) ? 'W' : 'L', m };
+      const r = isTeamResultForSide(m, tracked);
+      return r ? { r, m } : null;
     }).filter(Boolean);
 
     const wins   = results.filter(r => r.r === 'W').length;
@@ -137,16 +134,10 @@ class SoccerLiveTeamFormCard extends LitElement {
     const homeMatches = prev.filter(m => tracked && teamMatchesName(m.home_team, tracked));
     const awayMatches = prev.filter(m => tracked && teamMatchesName(m.away_team, tracked));
 
-    const computeRecordAndForm = (matchList, isHomeSide) => {
-      const valid = [...matchList].reverse().map(m => {
-        const hs = parseInt(m.home_score, 10);
-        const as_ = parseInt(m.away_score, 10);
-        if (isNaN(hs) || isNaN(as_)) return null;
-        const myScore = isHomeSide ? hs : as_;
-        const oppScore = isHomeSide ? as_ : hs;
-        const res = myScore > oppScore ? 'W' : myScore < oppScore ? 'L' : 'D';
-        return res;
-      }).filter(Boolean);
+    const computeRecordAndForm = (matchList) => {
+      const valid = [...matchList].reverse()
+        .map(m => isTeamResultForSide(m, tracked))
+        .filter(Boolean);
 
       const w = valid.filter(x => x === 'W').length;
       const d = valid.filter(x => x === 'D').length;
@@ -156,8 +147,8 @@ class SoccerLiveTeamFormCard extends LitElement {
       return { record, form };
     };
 
-    const homeData = computeRecordAndForm(homeMatches, true);
-    const awayData = computeRecordAndForm(awayMatches, false);
+    const homeData = computeRecordAndForm(homeMatches);
+    const awayData = computeRecordAndForm(awayMatches);
 
     const match0     = (attrs.matches || [])[0] || {};
     const homeRecord = homeData.record || (trackedIsHome ? (match0.home_record_summary || match0.home_record) : (match0.away_record_summary || match0.away_record)) || '';

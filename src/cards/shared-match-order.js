@@ -1,20 +1,15 @@
 import { parseMatchTimestamp } from '../i18n.js';
+import { detectMatchStatusCode, parseScoreValue } from './shared-match-result.js';
 
 export function isFinishedMatch(match) {
   if (!match) return false;
-  if (match.state) {
-    const s = String(match.state).trim().toLowerCase();
-    if (['pre', 'scheduled', 'upcoming', 'in', 'live'].includes(s)) return false;
-    if (['post', 'finished', 'ft', 'complete', 'completed', 'ended'].includes(s)) return true;
-  }
+  const code = detectMatchStatusCode(match);
+  if (['PRE', 'LIVE', 'PST', 'CANC', 'SUSP'].includes(code)) return false;
+  if (['FT', 'AET', 'PEN'].includes(code)) return true;
 
-  const status = String(match.status || match.status_detail || '').trim().toLowerCase();
-  if (['full time', 'finished', 'final', 'ft', 'einde wedstrijd', 'encerrado', 'terminado']
-    .some(term => status.includes(term))) return true;
-
-  const hs = match.home_score;
-  const as = match.away_score;
-  const hasValidScore = hs != null && as != null && String(hs) !== '' && String(as) !== '' && String(hs) !== 'N/A' && String(as) !== 'N/A' && !isNaN(Number(hs)) && !isNaN(Number(as));
+  const hs = parseScoreValue(match.home_score);
+  const as = parseScoreValue(match.away_score);
+  const hasValidScore = hs !== null && as !== null;
 
   const t = parseMatchTimestamp(match?.date_iso) || parseMatchTimestamp(match?.date);
   const inPast = t && t < Date.now();

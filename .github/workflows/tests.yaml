@@ -25,4 +25,4 @@ jobs:
       - name: Build bundle
         run: npm run build
       - name: Run tests (unit + i18n + preview smoke)
-        run: npm test
+        run: npm test && npm run smoke:preview
