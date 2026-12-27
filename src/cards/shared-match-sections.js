@@ -61,6 +61,7 @@ export function renderGameDetails(match, translate, sections) {
   const pending = status === 'loading' || status === 'error';
   return html`
     ${info.length ? html`<p class="slh-game-info">${info.join(' · ')}</p>` : ''}
+    ${match.details_stale ? html`<p role="status" class="slh-game-info">${translate('profile.stale')}</p>` : ''}
     ${pending
       ? html`<p role="status" class="slh-game-info">${translate(status === 'loading' ? 'ui.loading' : 'popup.load_error')}</p>`
       : ''}

@@ -1,3 +1,4 @@
+import { StandingDialog, standingRowStyles } from '../shared-standing-dialog.js';
 import { LitElement, html, svg, css, nothing } from "lit";
 import { t, resolveLang, parseMatchDate } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
@@ -29,6 +30,8 @@ import {
 } from './bracket-model.js';
 
 class SoccerLiveBracketCard extends LitElement {
+  _teamDialog = new StandingDialog(this);
+
   _dialog = new MatchDialog(this);
 
   static get properties() {
@@ -321,7 +324,8 @@ class SoccerLiveBracketCard extends LitElement {
         </div>
         ${!displayed.length ? html`<div class="sched-empty">${this._t('generic.no_match')}</div>` : ''}
         ${Object.entries(byDate).map(([key, ms]) => {
-          const dayLogo = ms[0].league_logo && ms.every(m => m.league_logo === ms[0].league_logo) ? ms[0].league_logo : null;
+          const logo = m => m.league_logo || (m.league_slug === this._matchSource?.league_slug ? this._matchSource?.league_logo : null);
+          const dayLogo = logo(ms[0]) && ms.every(m => logo(m) === logo(ms[0])) ? logo(ms[0]) : null;
           return html`
           <div class="sched-day" data-date=${key}>
             <div class="sched-day-label">
@@ -546,12 +550,12 @@ class SoccerLiveBracketCard extends LitElement {
               const gdDisplay = numGd !== null ? (numGd > 0 ? `+${numGd}` : `${numGd}`) : '-';
               const zoneStyle = !isMy && row.zone_color ? `box-shadow: inset 3px 0 0 ${row.zone_color};` : '';
               return html`
-              <div class="group-row ${isMy ? 'my-team' : ''} ${i < qualifyCount ? 'qualify' : ''}" style="${zoneStyle}">
+              <div @click=${() => this._teamDialog.open(row, g.name)} class="group-row ${isMy ? 'my-team' : ''} ${i < qualifyCount ? 'qualify' : ''}" style="${zoneStyle}">
                 <span class="g-rank">${row.rank}</span>
                 ${row.team_logo && row.team_logo !== 'N/A'
                   ? html`<img class="g-logo" src="${row.team_logo}" alt="" @error=${e => e.target.style.display='none'}>`
                   : html`<div class="g-logo-ph"></div>`}
-                <span class="g-name">${this._teamLabel(row.team_name || row.team)}</span>
+                <button class="team-link g-name" type="button" aria-haspopup="dialog">${this._teamLabel(row.team_name || row.team)}</button>
                 <span class="g-stat">${played}</span>
                 <span class="g-stat">${row.wins ?? 0}</span>
                 <span class="g-stat">${row.draws ?? 0}</span>
@@ -780,7 +784,9 @@ class SoccerLiveBracketCard extends LitElement {
 
     const groupsEntityId = this._config.groups_entity;
     const groupsStateObj = groupsEntityId ? this.hass.states[groupsEntityId] : null;
-    const rawGroups = groupsStateObj?.attributes?.standings_groups || stateObj.attributes.standings_groups || [];
+    const groupSource = groupsStateObj?.attributes?.standings_groups ? groupsStateObj.attributes : stateObj.attributes;
+    const rawGroups = groupSource.standings_groups || [];
+    this._teamDialog.bind(groupSource, this._matchSource, rawGroups.length ? scheduleMatches : []);
     const groupsData = rawGroups.filter(g => g.standings?.length);
     const hasGroups = groupsData.length > 0;
 
@@ -922,7 +928,7 @@ class SoccerLiveBracketCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerCardShellStyles, css`
+    return [skinStyles, standingRowStyles, soccerCardShellStyles, css`
       :host {
         --cl-green: #10b981;
         --cl-gold: #fbbf24;

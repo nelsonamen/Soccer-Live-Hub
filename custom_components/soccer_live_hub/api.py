@@ -108,6 +108,9 @@ class Client:
                 self.failures[url] = (count + 1, monotonic() + 30 * 2 ** min(count, 5))
                 raise Unavailable from exc
             self.failures.pop(url, None)
+            if not ttl:
+                self.cache.pop(key, None)
+                return data
             self.cache[key] = (monotonic(), ttl, data)
             self.cache.move_to_end(key)
             if len(self.cache) > 96:
@@ -162,6 +165,10 @@ class Client:
 
     async def board(self, slug, date="", ttl=21600):
         suffix = f"?dates={date}&limit=500" if date else ""
+        # Engine retains the normalized season for six hours. Keeping the full
+        # annual/monthly ESPN payload as well would duplicate the largest feeds.
+        if len(date) in (4, 6):
+            ttl = 0
         data = await self.get(
             f"{SOCCER}{slug}/scoreboard{suffix}",
             ttl,
@@ -205,6 +212,13 @@ def valid_summary(data, event, phase):
     header = data.get("header")
     if not isinstance(header, dict) or str(header.get("id")) != event:
         return False
+    if not all(
+        valid_rows(data.get(key, []))
+        for key in ("rosters", "keyEvents", "lastFiveGames", "leaders", "seasonseries")
+    ):
+        return False
+    if not valid_rows(header.get("competitions", [])):
+        return False
     if phase == "post":
         competitions = header.get("competitions") or [{}]
         if not isinstance(competitions, list) or not isinstance(competitions[0], dict):
@@ -220,7 +234,18 @@ def valid_summary(data, event, phase):
     return True
 
 
+def valid_rows(value):
+    return isinstance(value, list) and all(isinstance(row, dict) for row in value)
+
+
 def valid_events(data):
-    return isinstance(data.get("events"), list) and all(
-        isinstance(event, dict) for event in data["events"]
+    events = data.get("events")
+    return valid_rows(events) and all(
+        event.get("id")
+        and isinstance(event.get("date"), str)
+        and valid_rows(event.get("competitions"))
+        and all(
+            valid_rows(comp.get("competitors", [])) for comp in event["competitions"]
+        )
+        for event in events
     )

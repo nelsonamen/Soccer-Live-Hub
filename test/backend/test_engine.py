@@ -5,13 +5,19 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.soccer_live_hub.api import Client, Unavailable, valid_summary
+from custom_components.soccer_live_hub.api import (
+    Client,
+    Unavailable,
+    valid_events,
+    valid_summary,
+)
 from custom_components.soccer_live_hub.discovery import identify
 from custom_components.soccer_live_hub.engine import (
     Engine,
     interval,
     season_events,
     summary_target,
+    valid_table,
 )
 from custom_components.soccer_live_hub.parsers import details, match, standings
 
@@ -568,5 +574,175 @@ def test_normalized_archive_reused_during_live_poll_and_reloaded_on_expiry():
         }
         await engine.refresh(settings, datetime(2026, 12, 18, 3, 0, tzinfo=UTC))
         assert client.archive_requests == 4
+
+    asyncio.run(scenario())
+
+
+def test_catalogue_outage_retains_live_data_and_recovers():
+    class Outage(Sample):
+        broken = False
+
+        async def catalog(self):
+            if self.broken:
+                raise Unavailable
+            return await super().catalog()
+
+        async def summary(self, slug, event, ttl, *, phase="lookup"):
+            if self.broken:
+                raise Unavailable
+            return await super().summary(slug, event, ttl, phase=phase)
+
+    async def scenario():
+        client = Outage()
+        client.live = True
+        engine = Engine(client)
+        settings = {"teams": [PORTO]}
+        before, _ = await engine.refresh(settings)
+        client.broken = True
+        during, delay = await engine.refresh(settings)
+        assert engine.degraded and delay <= 300
+        game = during["team:437"]["matches"][0]
+        assert (
+            game["details_stale"]
+            and game["key_events"] == before["team:437"]["matches"][0]["key_events"]
+        )
+        assert "details_stale" not in before["team:437"]["matches"][0]
+        client.broken = False
+        after, _ = await engine.refresh(settings)
+        assert not engine.degraded
+        assert "details_stale" not in after["team:437"]["matches"][0]
+        await engine.refresh({})
+        assert not engine.live_details and not engine.catalog
+        client.broken = True
+        with pytest.raises(Unavailable):
+            await engine.refresh(settings)
+
+    asyncio.run(scenario())
+
+
+def test_espn_contract_rejects_malformed_nested_rows():
+    assert valid_events({"events": [fixture()]})
+    assert not valid_events(
+        {"events": [{"id": "101", "date": "2026-01-01", "competitions": {}}]}
+    )
+    assert not valid_events(
+        {"events": [{**fixture(), "competitions": [{"competitors": [None]}]}]}
+    )
+    assert not valid_table({"children": [{"standings": {"entries": [{"stats": {}}]}}]})
+    assert not valid_summary({"header": {"id": "101"}, "rosters": {}}, "101", "in")
+    assert not valid_summary(
+        {"header": {"id": "101"}, "keyEvents": [None]}, "101", "in"
+    )
+
+
+def test_partial_archive_retries_only_the_missing_year():
+    class Partial(Sample):
+        broken = True
+
+        def __init__(self):
+            super().__init__()
+            self.years = []
+
+        async def board(self, slug, date="", ttl=0):
+            board = await super().board(slug, date, ttl)
+            if date:
+                self.years.append(date)
+                if self.broken and date == "2027":
+                    raise Unavailable
+                board["events"] = [fixture(date)]
+            return board
+
+    async def scenario():
+        client = Partial()
+        engine = Engine(client)
+        settings = {"leagues": ["por.1"]}
+        result, delay = await engine.refresh(settings)
+        assert result["calendar:por.1"]["stale"] and delay <= 300
+        client.broken = False
+        engine.expiry.clear()
+        result, _ = await engine.refresh(settings)
+        assert client.years == ["2026", "2027", "2027"]
+        assert not engine.degraded and not engine.missing_years
+        assert {m["event_id"] for m in result["calendar:por.1"]["matches"]} == {
+            "101",
+            "2026",
+            "2027",
+        }
+
+    asyncio.run(scenario())
+
+
+def test_live_poll_reuses_team_schedules_but_keeps_scores_fresh(monkeypatch):
+    class Transport:
+        def __init__(self):
+            self.urls = []
+            self.state = "in"
+
+        def get(self, url, **kwargs):
+            self.urls.append(url)
+            game = fixture(state=self.state)
+            if url.endswith("/standings"):
+                payload = table()
+            elif "leagues/dropdown" in url:
+                payload = {"leagues": [{"slug": "por.1", "name": "Liga"}]}
+            elif "/schedule" in url:
+                payload = {"team": PORTO, "events": [game]}
+            elif "/summary" in url:
+                payload = {"header": {"id": "101"}, "keyEvents": []}
+            else:
+                payload = {
+                    "leagues": [
+                        {
+                            "slug": "por.1",
+                            "season": SEASON,
+                            "logos": [{"href": "liga.png"}],
+                        }
+                    ],
+                    "events": [game],
+                }
+
+            class Response:
+                status = 200
+
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *args):
+                    pass
+
+                async def json(self, **kwargs):
+                    return payload
+
+            return Response()
+
+    async def scenario():
+        start = datetime(2026, 12, 17, 20, 15, tzinfo=UTC).timestamp()
+        now = start
+        monkeypatch.setattr(
+            "custom_components.soccer_live_hub.api.monotonic", lambda: now
+        )
+        session = Transport()
+        client = Client(session)
+        engine = Engine(client)
+        settings = {"teams": [PORTO]}
+        data, delay = await engine.refresh(settings, datetime.fromtimestamp(now, UTC))
+        assert delay == 25
+        assert not any("dates=" in url for url, _ in client.cache)
+        cal = data["calendar:por.1"]
+        assert (
+            cal["league_logo"] == "liga.png" and "league_logo" not in cal["matches"][0]
+        )
+        session.urls.clear()
+        now += 26
+        await engine.refresh(settings, datetime.fromtimestamp(now, UTC))
+        assert len(session.urls) == 2
+        assert sum("/summary" in url for url in session.urls) == 1
+        assert sum("/scoreboard" in url for url in session.urls) == 1
+        now += 26
+        session.state = "post"
+        data, _ = await engine.refresh(settings, datetime.fromtimestamp(now, UTC))
+        assert data["team:437"]["previous_matches"][0]["state"] == "post"
+        assert not engine.live_details
+        await client.close()
 
     asyncio.run(scenario())
