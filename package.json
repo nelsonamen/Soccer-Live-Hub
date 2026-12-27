@@ -4,6 +4,7 @@
   "description": "ESPN integration and dashboard card for Home Assistant",
   "main": "webpack.config.js",
   "scripts": {
+    "package:integration": "python scripts/package-integration.py",
     "build": "webpack && npm run check:bundle-size && node scripts/package-card.mjs",
     "check:bundle-size": "node scripts/check-bundle-size.mjs",
     "smoke:i18n": "node scripts/smoke-i18n.mjs",

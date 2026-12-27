@@ -17,7 +17,7 @@ target = root / "soccer_live_hub.zip"
 with ZipFile(target, "w", compression=ZIP_DEFLATED) as archive:
     for source in sorted(component.rglob("*")):
         if source.is_file() and (
-            source.suffix in {".js", ".json", ".py", ".yaml", ".md"}
+            source.suffix in {".js", ".json", ".py", ".yaml", ".md", ".png"}
             or source.name == "LICENSE"
         ):
             archive.write(source, source.relative_to(component).as_posix())
@@ -28,6 +28,7 @@ with ZipFile(target) as archive:
         "config_flow.py",
         "sensor.py",
         "services.yaml",
+        "brand/icon.png",
         "translations/en.json",
         "translations/pt.json",
         "www/" + bundle,
