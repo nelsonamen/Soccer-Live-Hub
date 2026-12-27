@@ -170,7 +170,7 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   _subscribeToEvents() {
-    if (!this.hass || !this.hass.connection) return;
+    if (!this.showEventToasts || !this.hass?.connection) return;
     if (this.hass.states?.[this._config?.entity]?.attributes?.hub_domain === 'soccer_live_hub') return;
     if (this._eventSubscriptionPromise || this._eventSubscriptions?.length) return;
 

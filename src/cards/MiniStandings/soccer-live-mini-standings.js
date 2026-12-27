@@ -1,14 +1,19 @@
+import { StandingDialog, standingRowStyles } from '../shared-standing-dialog.js';
 import { LitElement, html, css } from "lit";
 import { t, resolveLang } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { renderCardError, renderSyncStatusOrEmpty } from "../card-error.js";
 import { soccerCardShellStyles } from "../card-shell.js";
 import { displayCompetitionName } from "../shared-competition.js";
-import { sortStandingsRows, standingsMatches } from "../shared-standing.js";
+import { sortStandingsRows } from "../shared-standing.js";
 import { teamMatchesName } from "../shared-match-result.js";
 import { formatGroupLabel, localizeTeamName } from "../shared-localization.js";
 
 class SoccerLiveMiniStandingsCard extends LitElement {
+  _teamDialog = new StandingDialog(this);
+
+  shouldUpdate(changes) { return this._teamDialog.needsUpdate(changes); }
+
   static get properties() { return { hass: {}, _config: {}, _selectedGroup: { type: String } }; }
 
   constructor() {
@@ -45,7 +50,7 @@ class SoccerLiveMiniStandingsCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerCardShellStyles, css`
+    return [skinStyles, standingRowStyles, soccerCardShellStyles, css`
       ha-card {
         background: var(--cl-bg);
         color: var(--cl-text);
@@ -117,12 +122,12 @@ class SoccerLiveMiniStandingsCard extends LitElement {
     if (!stateObj) return renderCardError('⚠️', this._t('ui.entity_not_found'), `${this._t('ui.entity_not_found')}: ${this._config.entity}`, this._t('ui.check_entity_config'));
 
     const groups = stateObj.attributes.standings_groups || [];
+    const allMatches = this._teamDialog.table(stateObj.attributes);
     if (!groups.length) return renderSyncStatusOrEmpty(stateObj.attributes, (k) => this._t(k),
       () => renderCardError('⚽', this._t('ui.no_standings_data'), this._t('ui.no_standings_hint'), ''));
 
     // Find active group
     const activeGroup = groups.find(g => g.name === this._selectedGroup) || groups[0];
-    const allMatches = standingsMatches(this.hass.states, stateObj.attributes, this._config.matches_entity);
     const groupMatches = activeGroup?.name
       ? allMatches.filter(m => !m?.group || String(m.group).toLowerCase() === String(activeGroup.name).toLowerCase())
       : allMatches;
@@ -185,12 +190,12 @@ class SoccerLiveMiniStandingsCard extends LitElement {
             const gdLabel = gd > 0 ? `+${gd}` : `${gd}`;
             const zoneColor = row.zone_color || null;
             return html`
-              <tr class="${isHl ? 'hl' : ''}">
+              <tr @click=${() => this._teamDialog.open(row, activeGroup.name)} class="${isHl ? 'hl' : ''}">
                 <td class="pos" style="${zoneColor ? `box-shadow: inset 3px 0 0 ${zoneColor};` : ''}">${row.rank ?? ''}</td>
                 <td class="left">
                   <div class="team-row">
                     ${row.team_logo ? html`<img class="team-logo" src="${row.team_logo}" alt="" @error=${e => e.target.style.display='none'}>` : ''}
-                    <span class="team-name">${localizeTeamName(row.team_name || '', resolveLang(this.hass, this._config))}</span>
+                    <button class="team-link team-name" type="button" aria-haspopup="dialog">${localizeTeamName(row.team_name || '', resolveLang(this.hass, this._config))}</button>
                   </div>
                 </td>
                 <td>${played || 0}</td>

@@ -72,6 +72,13 @@ To roll back, unload the new integration and restore the old plugin, resource an
 
 No API key or separate data integration is required. ESPN schedules include
 past and upcoming matches. Standings and calendars are shared by competition.
+Select a team in the standings, mini standings or a group table to see its
+record, up to five recent results and five upcoming fixtures in that competition
+and season. Live matches are shown separately. The team does not need to be
+tracked. Opening the team sheet uses the existing calendar and creates no
+additional sensors or ESPN requests. Select a match to see its details and
+close it to return to the same team.
+
 Details are loaded on demand, with automatic updates for tracked live games.
 Open **Match details** on the next or last match to see available statistics,
 lineups, events, recent results, player leaders and head-to-head meetings.
@@ -84,6 +91,11 @@ including fixtures without a tracked team. For two-legged ties, switch legs
 inside the dialog. Only the selected match is requested.
 
 Typical polling ranges from 25 seconds during play to three hours when idle.
+When the shared scoreboard covers a tracked live match, full team schedules
+can be reused for five minutes while live scores and events continue to update.
+The integration retains normalized season fixtures and retries missing years
+independently. In calendar sensors, read the common `league_logo` and
+`league_abbrev` from the sensor attributes. Empty broadcast lists are omitted.
 ESPN endpoints can change. Coverage of national cups, lineups, events and
 weather varies. Missing details are not filled from other providers.
 The Portuguese League Cup and Super Cup have no confirmed coverage.
@@ -122,6 +134,12 @@ the provider supplies the fixture. A draw such as `Alpha / Beta` or
 Round names alone do not generate fixtures.
 
 ## Local verification
+
+The separate **ESPN feed check** workflow runs weekly and on manual dispatch.
+It checks the public catalog, teams, scoreboard, standings, team schedules and
+one match summary. With Python 3.11+ and `aiohttp`, run `python scripts/check-espn.py`
+locally. A failure can indicate an outage, missing coverage or a changed response.
+The live check runs independently of offline tests and releases.
 
 Use Node.js 24 and run `npm ci`, `npm run build`, `npm test` and
 `npm run smoke:preview`. Install Chromium with `npx playwright install chromium`

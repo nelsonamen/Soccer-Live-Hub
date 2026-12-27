@@ -1,6 +1,7 @@
 // Shared league-standing label, row normalization, sanity checks, and sorting
 // with generic head-to-head tiebreaker resolution.
 import { detectMatchStatusCode, parseScoreValue, sameTeamRef, extractSeasonContext, filterItemsByContext } from './shared-match-result.js';
+import { matchIdentity, matchTimestamp } from './shared-match-order.js';
 
 // An integration entry must identify a unique competition calendar.
 export function competitionSchedule(states, attrs, explicitId) {
@@ -19,9 +20,43 @@ export function competitionSchedule(states, attrs, explicitId) {
   return found;
 }
 
+export function standingsSource(states, attrs, explicitId) {
+  return !explicitId && attrs.matches?.length ? attrs : competitionSchedule(states, attrs, explicitId) || attrs;
+}
+
+export function scopedStandingsMatches(attrs, source, items = source.matches) {
+  const same = ['league_slug', 'season_year', 'season_id'].every(key =>
+    !attrs[key] || !source[key] || String(attrs[key]) === String(source[key]));
+  const matches = same ? filterItemsByContext(items || [], extractSeasonContext(attrs)) : [];
+  return matches.filter(m =>
+    (!attrs.league_slug || !m.league_slug || m.league_slug === attrs.league_slug) &&
+    (!attrs.season_year || !m.season_year || String(attrs.season_year) === String(m.season_year)));
+}
+
 export function standingsMatches(states, attrs, explicitId) {
-  const source = !explicitId && attrs.matches?.length ? attrs : competitionSchedule(states, attrs, explicitId);
-  return filterItemsByContext(source?.matches || attrs.matches || [], extractSeasonContext(attrs));
+  return scopedStandingsMatches(attrs, standingsSource(states, attrs, explicitId));
+}
+
+// Only inspect the calendar when a row is opened. Do not query another team's schedule.
+export function standingFixtures(row, matches) {
+  const seen = new Set();
+  const past = [], live = [], next = [];
+  for (const match of matches) {
+    if (!['home', 'away'].some(side => sameTeamRef(row, {
+      id: match[side + '_id'] ?? match[side + '_team_id'], name: match[side + '_team'],
+    }))) continue;
+    const key = matchIdentity(match);
+    if (seen.has(key)) continue;
+    const status = detectMatchStatusCode(match);
+    if (['FT', 'AET', 'PEN'].includes(status)) past.push(match);
+    else if (status === 'LIVE') live.push(match);
+    else if (status === 'PRE') next.push(match);
+    else continue;
+    seen.add(key);
+  }
+  const byTime = (a, b) => (matchTimestamp(a) ?? Infinity) - (matchTimestamp(b) ?? Infinity);
+  return {past: past.sort((a, b) => (matchTimestamp(b) ?? 0) - (matchTimestamp(a) ?? 0)).slice(0, 5),
+    live, next: next.sort(byTime).slice(0, 5)};
 }
 
 export function standingText(match, side, t) {

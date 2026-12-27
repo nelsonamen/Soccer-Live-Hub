@@ -1,6 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { standingText, sortStandingsRows, standingsMatches } from '../../src/cards/shared-standing.js';
+import { standingText, sortStandingsRows, standingsMatches, standingFixtures } from '../../src/cards/shared-standing.js';
+
+test('team sheet selects five games either side, live games separately and no other team or edition', () => {
+  const team = {team_id:'1929',team_name:'Benfica'};
+  const base = {home_id:1929,home_team:'SL Benfica',away_team:'Rio Ave',away_id:'2',league_slug:'por.1',season_year:2026};
+  const matches = Array.from({length:15}, (_,i)=>({...base, event_id:String(i+1),
+    date_iso:new Date(Date.UTC(2026, 11, i+1, 18)).toISOString(),
+    state:i===7 ? 'in' : i<7 ? 'post' : 'pre'}));
+  const misleading = {...matches[6],event_id:'99'};
+  const source = Object.freeze([...matches].reverse().concat([
+    {...misleading, league_slug:'por.taca.portugal'},
+    {...misleading, season_year:2025},
+    {...misleading, home_team:'Benfica',home_id:'999'},
+    {...misleading,status_detail:'Postponed'},
+    matches[6],
+  ]));
+  const attrs = {league_slug:'por.1',season_year:2026};
+  const scoped = standingsMatches({}, {...attrs,matches:source});
+  const {past,live,next} = standingFixtures(team, scoped);
+  assert.deepEqual(past.map(m=>m.event_id), ['7','6','5','4','3']);
+  assert.deepEqual(live.map(m=>m.event_id), ['8']);
+  assert.deepEqual(next.map(m=>m.event_id), ['9','10','11','12','13']);
+  assert.deepEqual(standingsMatches({calendar:{attributes:{league_slug:'por.2',matches}}}, attrs, 'calendar'), []);
+  assert.deepEqual(standingFixtures(team, []), {live:[],past:[],next:[]});
+});
 
 test('empty standings sensor borrows only a unique same-entry calendar for head-to-head', () => {
   const attrs = { config_entry_id: 'league', matches: [], season_id: 2 };

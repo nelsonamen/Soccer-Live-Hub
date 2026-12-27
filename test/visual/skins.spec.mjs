@@ -1005,6 +1005,106 @@ test('Hub resolves team sensors after configuration in tabs and stack', async ({
   expect(errors).toEqual([]);
 });
 
+test('standings open an untracked team and nested match without losing the list on mobile', async ({page}) => {
+  await page.setViewportSize({width:340,height:780});
+  const errors = await open(page, {lang:'pt'});
+  await page.evaluate(() => {
+    const card = document.createElement('soccer-live-standings');
+    card.setConfig({entity:'sensor.table',language:'pt',highlight_team:'FC Porto'});
+    const source = {league_slug:'por.1',league_name:'Portuguese Primeira Liga',season_year:2026,
+      config_entry_id:'example',hub_domain:'soccer_live_hub',detail_service:'soccer_live_hub.get_match_details'};
+    const matches = Array.from({length:14},(_,i)=>({event_id:String(i+1),league_slug:'por.1',
+      home_team:'Rio Ave',away_team:'Benfica',home_id:'2',away_id:'1929',home_score:'2',away_score:'5',
+      date_iso:new Date(Date.UTC(2026,11,i+1,19)).toISOString(),state:i<7?'post':'pre'}));
+    window.requests = [];
+    window.refreshTable = (points = 40, season_year = 2026) => {
+      const standings = [{rank:1,team_name:'FC Porto',team_id:'437',points:43},
+        {rank:2,team_name:'Benfica',team_id:'1929',games_played:15,points,
+          wins:13,draws:1,losses:1,goals_for:46,goals_against:14,goal_difference:32}];
+      card.hass = {...window.__previewHass,states:{
+        'sensor.table':{state:'ready',attributes:{...source,sensor_type:'standings',season_year,
+          standings_groups:[{name:'Liga',standings}]}},
+        'sensor.calendar':{state:'pre',attributes:{...source,sensor_type:'match_day',season_year,matches}},
+      },callWS:async req=>{
+        window.requests.push(req.service_data.match_id);
+        return {response:{match:{detail_loaded:true,venue:'Estádio do Rio Ave'}}};
+      }};
+    };
+    window.refreshTable();
+    document.querySelector('#target').replaceChildren(card);
+  });
+  const sheet = page.locator('dialog.slh-standing[open]');
+  const card = page.locator('#target soccer-live-standings');
+  await card.getByRole('button',{name:'Benfica'}).press('Enter');
+  await expect(sheet).toHaveAccessibleName('Benfica');
+  await expect(sheet.locator('dd')).toHaveText(['2','40','15','13','1','1','46','14','32']);
+  await expect(sheet.locator('.fixture')).toHaveCount(10);
+  expect(await sheet.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(()=>window.requests)).toEqual([]);
+  const updates = await card.evaluate(async el=>{
+    const sort = el._sortStandings.bind(el);
+    let sorts = 0;
+    el._sortStandings = (...args) => {sorts++;return sort(...args);};
+    el.hass = {...el.hass,states:{...el.hass.states,'sensor.other':{state:'on'}}};
+    await el.updateComplete;
+    const unrelated = sorts;
+    const calendar = el.hass.states['sensor.calendar'].attributes;
+    el.hass = {...el.hass,states:{...el.hass.states,
+      'sensor.calendar':{state:'in',attributes:{...calendar,matches:calendar.matches.map(m=>
+        m.event_id === '8' ? {...m,state:'in'} : m)}}}};
+    await el.updateComplete;
+    return {unrelated,calendar:sorts};
+  });
+  expect(updates).toEqual({unrelated:0,calendar:1});
+  await expect(sheet.locator('.fixture')).toHaveCount(11);
+  await expect(sheet.locator('.fixture').first()).toContainText('Em direto');
+  await page.evaluate(()=>window.refreshTable());
+  await expect(sheet.locator('.fixture')).toHaveCount(10);
+  await sheet.locator('.fixture').first().click();
+  const details = page.locator('.soccer-live-popup-portal[open]');
+  await expect(details).toContainText('Estádio do Rio Ave');
+  await page.evaluate(()=>window.refreshTable(41));
+  await expect(sheet.locator('dd').nth(1)).toHaveText('41');
+  await expect(details).toContainText('Estádio do Rio Ave');
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  await expect(sheet).toBeVisible();
+  await sheet.locator('.fixture').last().click();
+  await expect(details.locator('.popup-score')).toHaveText('VS');
+  expect(await page.evaluate(()=>window.requests)).toEqual(['7','12']);
+  await page.evaluate(()=>window.refreshTable(0,2027));
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('mini, grouped and bracket tables open the selected row even without a calendar', async ({page}) => {
+  const errors = await open(page, {lang:'en'});
+  for (const tag of ['soccer-live-standings','soccer-live-mini-standings','soccer-live-bracket']) {
+    await page.evaluate(tag=>{
+      const card = document.createElement(tag);
+      card.setConfig({entity:'sensor.table',language:'en'});
+      const standings_groups = ['A','B'].map((name,i)=>({name,standings:[
+        {team_id:String(i+1),team_name:'Team '+name,rank:1,points:0,wins:0,losses:0},
+      ]}));
+      card.hass = {...window.__previewHass,states:{'sensor.table':{state:'ready',
+        attributes:{sensor_type:'standings',standings_groups,stale:true}}}};
+      document.querySelector('#target').replaceChildren(card);
+    },tag);
+    const card = page.locator('#target '+tag);
+    const name = tag === 'soccer-live-mini-standings' ? 'Team A' : 'Team B';
+    await card.getByRole('button',{name,exact:true}).click();
+    const dialog = page.locator('dialog.slh-standing[open]');
+    await expect(dialog).toHaveAccessibleName(name);
+    await expect(dialog.getByRole('status')).toContainText('last available');
+    await expect(dialog.locator('dd').nth(1)).toHaveText('0');
+    await expect(dialog.locator('dd').nth(6)).toHaveText('—');
+    await expect(dialog.locator('.fixture')).toHaveCount(0);
+    await card.evaluate(el=>el.remove());
+    await expect(dialog).toHaveCount(0);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('knockout ties and schedule open the exact ESPN match on demand', async ({page}) => {
   await page.setViewportSize({width:360,height:800});
   const errors = await open(page, {lang:'pt'});

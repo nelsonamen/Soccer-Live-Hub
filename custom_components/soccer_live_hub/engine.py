@@ -4,7 +4,7 @@ import asyncio
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from .api import TABLE, Unavailable
+from .api import TABLE, Unavailable, valid_rows
 from .discovery import discover
 from .parsers import details, logo, match, standings
 
@@ -68,9 +68,21 @@ def valid_table(data):
     # ESPN also returns just competition and season metadata for tournaments
     # without a table (no children or standings keys at all).
     if "children" in data:
-        return isinstance(data["children"], list)
+        return valid_rows(data["children"]) and all(
+            valid_table(group) for group in data["children"]
+        )
     if "standings" in data:
-        return isinstance(data["standings"], dict)
+        table = data["standings"]
+        return (
+            isinstance(table, dict)
+            and valid_rows(table.get("entries"))
+            and all(
+                isinstance(entry.get("team"), dict)
+                and entry["team"].get("id")
+                and valid_rows(entry.get("stats"))
+                for entry in table["entries"]
+            )
+        )
     return bool(data.get("id") and isinstance(data.get("season"), dict))
 
 
@@ -101,7 +113,9 @@ def reconcile_schedule(previous, current):
     return found, items
 
 
-async def competition(client, slug, meta, ttl, previous, reuse_archive=False):
+async def competition(
+    client, slug, meta, ttl, previous, reuse_archive=False, retry_years=()
+):
     current = await client.board(slug, ttl=ttl)
     league = current["leagues"][0]
     season = league.get("season") or current.get("season") or {}
@@ -123,19 +137,20 @@ async def competition(client, slug, meta, ttl, previous, reuse_archive=False):
     )
     # Reuse the normalized archive between live polls. Always overlay the
     # current scoreboard and re-read all years on an edition boundary.
-    reuse_archive = reuse_archive and same_edition and not previous.get("stale")
+    reuse_archive = reuse_archive and same_edition
     events = {}
     boards = []
-    incomplete = False
+    missing = []
     if reuse_archive:
         events = {m["event_id"]: m for m in previous["matches"]}
-    else:
+        years = retry_years
+    if years:
         replies = await asyncio.gather(
             *(client.board(slug, str(y)) for y in years), return_exceptions=True
         )
-        for reply in replies:
+        for requested_year, reply in zip(years, replies):
             if isinstance(reply, Unavailable):
-                incomplete = True
+                missing.append(requested_year)
             elif isinstance(reply, BaseException):
                 raise reply
             else:
@@ -154,6 +169,12 @@ async def competition(client, slug, meta, ttl, previous, reuse_archive=False):
     league_info = {**league, "slug": slug}
     for event in season_events([*boards, current], season):
         if item := match(event, league_info):
+            # The shared schedule carries the competition branding once.
+            for field in ("league_logo", "league_abbrev"):
+                if item.get(field) == common[field]:
+                    item.pop(field, None)
+            if not item.get("broadcasts"):
+                item.pop("broadcasts", None)
             events[item["event_id"]] = item
     finished = False
     prior_matches = previous.get("matches", []) if same_edition else []
@@ -161,7 +182,7 @@ async def competition(client, slug, meta, ttl, previous, reuse_archive=False):
         key = old["event_id"]
         if old["state"] in ("pre", "in") and events.get(key, {}).get("state") == "post":
             finished = True
-        if incomplete:
+        if missing:
             events.setdefault(key, old)
         if old["state"] == "post" and key in events and events[key]["state"] != "post":
             events[key] = old
@@ -170,7 +191,7 @@ async def competition(client, slug, meta, ttl, previous, reuse_archive=False):
         "sensor_type": "match_day",
         "matches": sorted(events.values(), key=lambda x: x["date_iso"]),
     }
-    if incomplete:
+    if missing:
         calendar["stale"] = True
     result = {"calendar:" + slug: calendar}
     phase = (meta.get("season") or {}).get("type")
@@ -200,7 +221,7 @@ async def competition(client, slug, meta, ttl, previous, reuse_archive=False):
             }
     except Unavailable:
         calendar["table_error"] = True
-    return result, finished, reuse_archive
+    return result, finished, reuse_archive, missing
 
 
 class Engine:
@@ -210,9 +231,31 @@ class Engine:
         self.snapshot = {}
         self.expiry = {}
         self.archive_expiry = {}
+        self.missing_years = {}
         self.delays = {}
         self.degraded = False
         self.protected = set()
+        self.catalog = {}
+        self.live_details = {}
+
+    def _schedule_ttl(self, team_id):
+        key = "team:" + team_id
+        delay = self.delays.get(key, 10800)
+        if delay >= 300:
+            return delay
+        # A tracked live game already has a shared scoreboard and summary.
+        # Poll the team's full history less often only while both agree.
+        for game in self.snapshot.get(key, {}).get("matches", []):
+            if game["state"] != "in":
+                continue
+            calendar = self.snapshot.get("calendar:" + game["league_slug"], {})
+            if calendar.get("stale") or not any(
+                item["event_id"] == game["event_id"] and item["state"] == "in"
+                for item in calendar.get("matches", [])
+            ):
+                return delay
+            return 300
+        return delay
 
     async def _calendar(self, slug, meta, now):
         key = "calendar:" + slug
@@ -222,16 +265,21 @@ class Engine:
                 for k in (key, "table:" + slug)
                 if k in self.snapshot
             }
-        result, finished, reused = await competition(
+        result, finished, reused, missing = await competition(
             self.client,
             slug,
             meta,
             self.delays.get(key, 10800),
             self.snapshot.get(key, {}),
             self.archive_expiry.get(key, 0) > now.timestamp(),
+            self.missing_years.get(key, ()),
         )
-        if not reused and not result[key].get("stale"):
+        if not reused:
             self.archive_expiry[key] = now.timestamp() + 21600
+        if missing:
+            self.missing_years[key] = missing
+        else:
+            self.missing_years.pop(key, None)
         table = "table:" + slug
         if (
             table not in result
@@ -258,12 +306,23 @@ class Engine:
             self.protected.clear()
             self.expiry.clear()
             self.archive_expiry.clear()
+            self.missing_years.clear()
             self.delays.clear()
+            self.catalog = {}
+            self.live_details.clear()
             self.degraded = False
             return {}, 10800
-        catalog = await self.client.catalog()
-        if not catalog:
-            raise Unavailable
+        catalog_stale = False
+        try:
+            catalog = await self.client.catalog()
+            if not catalog:
+                raise Unavailable
+            self.catalog = catalog
+        except Unavailable:
+            if not self.catalog:
+                raise
+            catalog = self.catalog
+            catalog_stale = True
         selected = settings.get("leagues", [])
         leagues = {s: catalog.get(s, {"slug": s, "name": s}) for s in selected}
         teams = settings.get("teams", [])
@@ -273,9 +332,7 @@ class Engine:
         }
         results = await asyncio.gather(
             *(
-                discover(
-                    self.client, t, catalog, self.delays.get("team:" + t["id"], 10800)
-                )
+                discover(self.client, t, catalog, self._schedule_ttl(t["id"]))
                 for t in teams
             ),
             return_exceptions=True,
@@ -333,6 +390,7 @@ class Engine:
                 for row in group["standings"]:
                     ranks[slug, row["team_id"]].append(row)
         live = {}
+        requested = set()
         used = set(selected)
         for team in teams:
             key = "team:" + team["id"]
@@ -375,7 +433,12 @@ class Engine:
                         continue
                     if old.get("state") == "in" and x["state"] == "pre":
                         continue
-                    mixed[x["event_id"]] = {**old, **x}
+                    mixed[x["event_id"]] = {
+                        "league_logo": calendar.get("league_logo", ""),
+                        "league_abbrev": calendar.get("league_abbrev"),
+                        **old,
+                        **x,
+                    }
             mixed.update((k, v) for k, v in items.items() if not v["league_slug"])
             active_slugs = {info["slug"] for info in active}
             self.associations[key] = (
@@ -392,17 +455,27 @@ class Engine:
                             for field in ("rank", "points"):
                                 enriched[side + "_" + field] = rows[0][field]
                     ordered[i] = enriched
-                if m["state"] != "in" or key in stale:
+                if m["state"] != "in":
                     continue
                 event = m["event_id"]
-                if event not in live:
+                if key in stale:
+                    if event in self.live_details:
+                        live.setdefault(
+                            event, {**self.live_details[event], "details_stale": True}
+                        )
+                    continue
+                if event not in requested:
+                    requested.add(event)
                     try:
                         summary = await self.client.summary(
                             m["league_slug"] or "all", event, 25, phase="in"
                         )
                         live[event] = details(summary)
                     except Unavailable:
-                        live[event] = {}
+                        live[event] = {
+                            **self.live_details.get(event, {}),
+                            "details_stale": True,
+                        }
             ordered = [
                 {**m, **live[m["event_id"]]} if m["event_id"] in live else m
                 for m in ordered
@@ -443,17 +516,28 @@ class Engine:
         for key in stale:
             if key in output:
                 output[key]["sync_status"] = "provider_unavailable"
-        self.degraded = bool(stale) or any(
-            row.get("stale") or row.get("table_error") for row in output.values()
+        self.live_details = live
+        self.degraded = (
+            catalog_stale
+            or bool(stale)
+            or any(item.get("details_stale") for item in live.values())
+            or any(
+                row.get("stale") or row.get("table_error") for row in output.values()
+            )
         )
         self.protected = protected
         self.snapshot = output
+        for cache in (self.expiry, self.archive_expiry, self.missing_years):
+            for key in cache.keys() - output.keys():
+                del cache[key]
         pending = [
             max(1, int(ts - now.timestamp()))
             for key, ts in self.expiry.items()
             if key in output and ts > now.timestamp()
         ]
-        return output, min([300 if stale else 10800, *self.delays.values(), *pending])
+        return output, min(
+            [300 if self.degraded else 10800, *self.delays.values(), *pending]
+        )
 
     def can_remove(self, key):
         """Only defer cleanup for unavailable sources and their dependencies."""

@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.1.0
+
+- Open any team from full, compact, mini and group standings. View its competition record, last five results and next five fixtures without adding a team or sensor.
+- Reuse the competition calendar and load individual match details on demand.
+- Reduce repeated calendar metadata and memory use, and improve recovery after partial ESPN failures.
+- Check ESPN response formats with offline regression tests and a scheduled read-only check.
+
 ## v4.0.2
 
 - Show only Soccer Live Hub in the dashboard card picker. Keep existing bracket configurations working.
