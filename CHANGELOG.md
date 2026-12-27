@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.0.2
+
+- Show only Soccer Live Hub in the dashboard card picker. Keep existing bracket configurations working.
+- Open match details from the knockout list, the next match banner and the schedule. Switch between legs inside the dialog.
+- Use the knockout list for all configurations, including legacy tree selections. Remove the style selector and tree renderer.
+- Keep on-demand ESPN match details visible across sensor updates. Show available statistics, lineups, events, stadium, referee, attendance, recent results and player leaders in the match sheet.
+- Correct incoming and outgoing players in the substitution timeline.
+- Keep the selected module in the editor preview across configuration changes. Apply the shared colours and layout immediately, without a delayed theme override.
+- Isolate offline team data by competition and check the edition before reuse.
+- Preserve confirmed competitions across partial team schedules, include all calendar years in an edition, and distinguish tableless competitions from failed requests.
+- Separate live and final match details, refresh standings at full time and validate ESPN responses before caching them.
+- Read penalty scores from both ESPN formats and use the same winner in team history, form and last match.
+
 ## v4.0.1
 
 - Use team names for new sensor entity IDs while preserving existing registry IDs.

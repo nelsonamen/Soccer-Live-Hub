@@ -47,7 +47,7 @@ export const soccerHeaderStyles = css`
     padding: 18px 20px 16px;
     min-height: 68px;
     box-sizing: border-box;
-    background: linear-gradient(135deg, rgba(var(--cl-accent-rgb, 2, 132, 199), 0.14), rgba(var(--cl-accent-2-rgb, 236, 72, 153), 0.08) 60%, transparent);
+    background: linear-gradient(135deg, rgba(var(--cl-accent-rgb, 2, 132, 199), 0.14), rgba(var(--cl-accent-2-rgb, 15, 23, 42), 0.08) 60%, transparent);
     border-bottom: 1px solid var(--cl-divider, rgba(0,0,0,0.08));
     overflow: hidden;
   }

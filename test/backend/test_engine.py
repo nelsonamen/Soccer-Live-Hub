@@ -5,9 +5,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.soccer_live_hub.api import Client, Unavailable
+from custom_components.soccer_live_hub.api import Client, Unavailable, valid_summary
 from custom_components.soccer_live_hub.discovery import identify
-from custom_components.soccer_live_hub.engine import Engine, interval, season_events
+from custom_components.soccer_live_hub.engine import (
+    Engine,
+    interval,
+    season_events,
+    summary_target,
+)
 from custom_components.soccer_live_hub.parsers import details, match, standings
 
 PORTO = {"id": "437", "name": "FC Porto", "slug": "por.1"}
@@ -85,7 +90,7 @@ class Sample:
             else [fixture("102", "")]
         }
 
-    async def summary(self, slug, event, ttl):
+    async def summary(self, slug, event, ttl, *, phase="lookup"):
         self.summary_calls.append((slug, event))
         if slug == "all":
             raise Unavailable
@@ -101,7 +106,7 @@ class Sample:
         )
         return {"leagues": [{"slug": slug, "season": SEASON}], "events": [event]}
 
-    async def get(self, url, ttl):
+    async def get(self, url, ttl, **kwargs):
         if CUP in url:
             return {"children": []}
         self.tables.append(url)
@@ -163,6 +168,92 @@ def test_identity_and_season():
     assert not details({})["key_events"]
 
 
+def test_summary_metadata_recent_results_and_substitution_order():
+    event = {
+        "id": "900",
+        "gameDate": "2026-12-01T20:00Z",
+        "opponent": {"displayName": "Santa Clara"},
+        "homeTeamId": "123",
+        "awayTeamId": "437",
+        "homeTeamScore": "0",
+        "awayTeamScore": "2",
+        "gameResult": "W",
+    }
+    game = fixture()["competitions"][0]
+    game["date"] = "2026-12-17T20:00Z"
+    payload = {
+        "header": {"id": "101", "competitions": [game]},
+        "gameInfo": {
+            "venue": {"fullName": "Estádio do Dragão"},
+            "attendance": 41000,
+            "officials": [{"displayName": "Ref", "position": {"name": "Referee"}}],
+        },
+        "lastFiveGames": [
+            {"team": BENFICA, "events": []},
+            {
+                "team": PORTO,
+                "events": [
+                    event,
+                    {**event, "id": "101"},
+                    {**event, "gameDate": "2026-12-19T20:00Z"},
+                ],
+            },
+        ],
+        "leaders": [
+            {
+                "team": PORTO,
+                "leaders": [
+                    {
+                        "leaders": [
+                            {
+                                "athlete": {"displayName": "Player"},
+                                "statistics": [
+                                    {"name": "totalGoals", "displayValue": "8"}
+                                ],
+                            }
+                        ]
+                    },
+                    {
+                        "name": "defensiveInterventions",
+                        "leaders": [
+                            {
+                                "athlete": {"displayName": "Defender"},
+                                "displayValue": "9",
+                            }
+                        ],
+                    },
+                ],
+            }
+        ],
+        "keyEvents": [
+            {
+                "type": {"type": "substitution"},
+                "participants": [
+                    {"athlete": {"displayName": n}} for n in ("Incoming", "Outgoing")
+                ],
+            }
+        ],
+    }
+    result = details(payload)
+    assert result["referee"] == "Ref"
+    assert result["venue"] == "Estádio do Dragão" and result["attendance"] == 41000
+    assert len(result["home_recent"]) == 1 and not result["home_recent"][0]["home"]
+    assert result["home_recent"][0]["home_score"] == "0"
+    assert result["home_leaders"][0] == {
+        "name": "Player",
+        "stat": "totalGoals",
+        "value": "8",
+    }
+    assert result["home_leaders"][1] == {
+        "name": "Defender",
+        "stat": "defensiveInterventions",
+        "value": "9",
+    }
+    assert "away_recent" not in result
+    assert result["key_events"][0]["athletes"] == ["Outgoing", "Incoming"]
+    assert "attendance" not in details({"gameInfo": {"attendance": 0}})
+
+
 def test_polling():
     now = datetime(2026, 12, 17, 19, 55, tzinfo=UTC)
     assert interval([match(fixture(state="pre"), {})], now) == 60
@@ -215,7 +306,7 @@ def test_table_survives_archive_failure_and_never_uses_another_edition():
                 raise Unavailable
             return await super().board(slug, date, ttl)
 
-        async def get(self, url, ttl):
+        async def get(self, url, ttl, **kwargs):
             return {**table(), "season": {"year": self.edition}}
 
     async def scenario():
@@ -249,6 +340,7 @@ def test_rollover_removes_old_competition():
     assert "calendar:" + CUP not in snapshot
     assert [c["slug"] for c in snapshot["team:437"]["competitions"]] == ["por.1"]
 
+
 def test_group_standings_remain_available_in_knockout_stage():
     class GroupStage(Sample):
         async def catalog(self):
@@ -256,3 +348,225 @@ def test_group_standings_remain_available_in_knockout_stage():
 
     data, _ = asyncio.run(Engine(GroupStage()).refresh({"leagues": ["uefa.nations"]}))
     assert data["table:uefa.nations"]["standings_groups"]
+
+
+@pytest.mark.parametrize("empty", [True, False, None])
+def test_partial_schedule_retains_confirmed_competitions(empty):
+    class Partial(Sample):
+        partial = False
+
+        async def schedule(self, team_id, future, ttl):
+            if self.partial and (empty is None or empty == future):
+                return {"events": []}
+            return await super().schedule(team_id, future, ttl)
+
+    async def scenario():
+        client = Partial()
+        engine = Engine(client)
+        settings = {"teams": [PORTO]}
+        before, _ = await engine.refresh(settings)
+        client.partial = True
+        after, _ = await engine.refresh(settings)
+        assert set(after) == set(before)
+        assert "table:por.1" in after and "calendar:" + CUP in after
+        assert {c["slug"] for c in after["team:437"]["competitions"]} == {"por.1", CUP}
+        removed, _ = await engine.refresh({"leagues": ["por.1"]})
+        assert "calendar:" + CUP not in removed and not engine.associations
+
+    asyncio.run(scenario())
+
+
+def test_retention_ends_at_confirmed_rollover():
+    class Rollover(Sample):
+        rollover = False
+
+        async def schedule(self, team_id, future, ttl):
+            if self.rollover and not future:
+                return {"events": []}
+            return await super().schedule(team_id, future, ttl)
+
+        async def board(self, slug, date="", ttl=0):
+            if self.rollover and slug == CUP:
+                return {"leagues": [{"season": {"year": 2027}}], "events": []}
+            return await super().board(slug, date, ttl)
+
+    async def scenario():
+        client = Rollover()
+        engine = Engine(client)
+        settings = {"teams": [PORTO]}
+        await engine.refresh(settings)
+        client.rollover = True
+        engine.expiry.clear()
+        after, _ = await engine.refresh(settings)
+        assert "calendar:" + CUP not in after
+        assert not after["team:437"]["previous_matches"]
+        assert CUP not in engine.associations["team:437"][0]
+
+    asyncio.run(scenario())
+
+
+def test_nested_shootout_zero_and_scoreboard_enrichment():
+    class Shootout(Sample):
+        async def schedule(self, team_id, future, ttl):
+            result = await super().schedule(team_id, future, ttl)
+            if not future:
+                sides = result["events"][0]["competitions"][0]["competitors"]
+                for side in sides:
+                    del side["shootoutScore"]
+                    side["score"]["displayValue"] = "1"
+                sides[0]["score"]["shootoutScore"] = 0
+                sides[1]["winner"] = True
+            return result
+
+    data, _ = asyncio.run(Engine(Shootout()).refresh({"teams": [PORTO]}))
+    last = data["team:437"]["previous_matches"][0]
+    assert last["home_penalty"] == 0 and last["away_penalty"] == 4
+    assert last["away_winner"] and last["home_score"] == "1"
+
+
+def test_tableless_metadata_and_isolated_table_failure():
+    class Friendlies(Sample):
+        async def get(self, url, ttl, *, validate):
+            if CUP in url:
+                raise Unavailable
+            payload = {"id": "53", "season": {"year": 2027}}
+            assert validate(payload) and not validate({})
+            return payload
+
+    engine = Engine(Friendlies())
+    data, _ = asyncio.run(engine.refresh({"leagues": ["fifa.friendly"]}))
+    assert not engine.degraded and "table:fifa.friendly" not in data
+    data, _ = asyncio.run(engine.refresh({"leagues": [CUP]}))
+    assert engine.degraded and data["calendar:" + CUP]["table_error"]
+    assert not engine.can_remove("table:" + CUP)
+    assert engine.can_remove("calendar:fifa.friendly") and engine.can_remove("team:437")
+
+
+def test_calendar_includes_last_year_of_multi_year_edition():
+    class LongEdition(Sample):
+        async def board(self, slug, date="", ttl=0):
+            season = {**SEASON, "endDate": "2028-04-01"}
+            event = {**fixture(), "date": "2028-03-10T20:00Z"}
+            return {
+                "leagues": [{"season": season}],
+                "events": [event] if date == "2028" else [],
+            }
+
+    data, _ = asyncio.run(Engine(LongEdition()).refresh({"leagues": ["uefa.nations"]}))
+    assert data["calendar:uefa.nations"]["matches"][0]["event_id"] == "101"
+
+
+def test_summary_transition_expiry_and_invalid_payload(monkeypatch):
+    class Response:
+        status = 200
+        count = 0
+
+        def get(self, url, **kwargs):
+            self.count += 1
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def json(self, **kwargs):
+            return {"header": {"id": "101"}, "revision": self.count}
+
+    async def scenario():
+        now = 0
+        monkeypatch.setattr(
+            "custom_components.soccer_live_hub.api.monotonic", lambda: now
+        )
+        client = Client(Response())
+        await client.summary("por.1", "101", 25, phase="in")
+        now = 1
+        final = await client.summary("por.1", "101", 21600, phase="post")
+        assert final["revision"] == 2
+        assert await client.summary("por.1", "101", 21600, phase="post") == final
+        await client.get("short", 25)
+        now = 30
+        assert (await client.get("short", 10800))["revision"] == 4
+        with pytest.raises(Unavailable):
+            await client.schedule("437", False, 10800)
+        assert not any("schedule" in url for url, _ in client.cache)
+
+    asyncio.run(scenario())
+
+
+def test_final_score_forces_standings_update():
+    class Finishing(Sample):
+        state = "in"
+
+        async def board(self, slug, date="", ttl=0):
+            return {
+                "leagues": [{"season": SEASON}],
+                "events": [fixture(state=self.state)],
+            }
+
+        async def get(self, url, ttl, **kwargs):
+            self.tables.append(ttl)
+            return table()
+
+    async def scenario():
+        client = Finishing()
+        engine = Engine(client)
+        settings = {"leagues": ["por.1"]}
+        await engine.refresh(settings, datetime(2026, 12, 17, 20, 15, tzinfo=UTC))
+        client.state = "post"
+        _, delay = await engine.refresh(
+            settings, datetime(2026, 12, 17, 20, 16, tzinfo=UTC)
+        )
+        assert client.tables[-1] == 0 and delay <= 90
+
+    asyncio.run(scenario())
+
+
+def test_final_beats_live_snapshot_and_lagging_summary():
+    live = match(fixture(state="in"), {"slug": "por.1"})
+    final = match(fixture(state="post"), {"slug": "por.1"})
+    data = {
+        "calendar:por.1": {"matches": [live]},
+        "team:437": {"previous_matches": [final]},
+    }
+    assert summary_target(data, "101") == final
+    assert summary_target(data, "102") is None
+    status = {"state": "in", "completed": False}
+    payload = {"header": {"id": "101", "competitions": [{"status": {"type": status}}]}}
+    assert not valid_summary(payload, "101", "post")
+    assert valid_summary(payload, "101", "in")
+    status.update(state="post", completed=True)
+    assert valid_summary(payload, "101", "post")
+
+
+def test_normalized_archive_reused_during_live_poll_and_reloaded_on_expiry():
+    class Polling(Sample):
+        archive_requests = 0
+
+        async def board(self, slug, date="", ttl=0):
+            board = await super().board(slug, date, ttl)
+            if date:
+                self.archive_requests += 1
+                board["events"] = [fixture("103")]
+            return board
+
+    async def scenario():
+        client = Polling()
+        client.live = True
+        engine = Engine(client)
+        settings = {"leagues": ["por.1"]}
+        await engine.refresh(settings, datetime(2026, 12, 17, 20, 15, tzinfo=UTC))
+        assert client.archive_requests == 2
+        data, _ = await engine.refresh(
+            settings, datetime(2026, 12, 17, 20, 16, tzinfo=UTC)
+        )
+        assert client.archive_requests == 2
+        assert {m["event_id"] for m in data["calendar:por.1"]["matches"]} == {
+            "101",
+            "103",
+        }
+        await engine.refresh(settings, datetime(2026, 12, 18, 3, 0, tzinfo=UTC))
+        assert client.archive_requests == 4
+
+    asyncio.run(scenario())

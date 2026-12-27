@@ -1,6 +1,6 @@
 import { LitElement, html, css } from 'lit';
 import { t, resolveLang } from '../../i18n.js';
-import { scoreText } from '../shared-score.js';
+import { scoreText, shootoutText } from '../shared-score.js';
 import { standingText } from '../shared-standing.js';
 import { skinStyles, applySkin } from '../../skins.js';
 import { OfflineCache } from '../offline-cache.js';
@@ -8,7 +8,7 @@ import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from '../ca
 import { renderLoading } from '../loading-spinner.js';
 import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from '../shared-header.js';
 import { soccerCardShellStyles } from '../card-shell.js';
-import { teamMatchesName, isTeamResultForSide } from '../shared-match-result.js';
+import { teamMatchesName, isTeamResultForSide, resolveMatchOutcome } from '../shared-match-result.js';
 
 class SoccerLiveTeamFormCard extends LitElement {
   static get properties() {
@@ -46,7 +46,7 @@ class SoccerLiveTeamFormCard extends LitElement {
       const s = this.hass.states[this._config.entity];
       if (s && s.state !== 'unavailable') {
         this._isLoading = false;
-        OfflineCache.set(this._config.entity, s.attributes);
+        OfflineCache.set(this._config.entity, s.attributes, this._config);
       }
     }
   }
@@ -221,15 +221,18 @@ class SoccerLiveTeamFormCard extends LitElement {
           <div class="section-label">${this._t('team.previous_matches')}</div>
           ${prev.map(m => {
             const isHome = tracked && teamMatchesName(m.home_team, tracked);
-            const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
-            const scored = isHome ? hs : as_, conceded = isHome ? as_ : hs;
-            const res = isNaN(hs) || isNaN(as_) ? null : (scored > conceded ? 'W' : scored < conceded ? 'L' : 'D');
+            const outcome = resolveMatchOutcome(m);
+            const pens = shootoutText(outcome, this._t('status.pen_short'));
+            const res = isTeamResultForSide(m, tracked);
             return html`
               <div class="pm-row">
                 <span class="pm-date">${(m.date || '').split(' ')[0]}</span>
                 <img class="pm-logo" src="${m.home_logo || ''}" alt="" @error=${e => e.target.style.display='none'}>
                 <span class="pm-team ${isHome ? 'tracked' : ''}">${m.home_abbrev || m.home_team || '?'}</span>
-                <span class="pm-score ${res === 'W' ? 'tracked-win' : res === 'L' ? 'tracked-loss' : 'draw'}">${Number.isFinite(hs) ? hs : '?'}-${Number.isFinite(as_) ? as_ : '?'}</span>
+                <span class="pm-score ${res === 'W' ? 'tracked-win' : res === 'L' ? 'tracked-loss' : 'draw'}">
+                  ${outcome.homeScore ?? '?'}-${outcome.awayScore ?? '?'}
+                  ${pens ? html`<br><small>${pens}</small>` : ''}
+                </span>
                 <span class="pm-team right ${!isHome ? 'tracked' : ''}">${m.away_abbrev || m.away_team || '?'}</span>
                 <img class="pm-logo" src="${m.away_logo || ''}" alt="" @error=${e => e.target.style.display='none'}>
                 ${res ? html`<span class="pm-res ${res.toLowerCase()}">${this._t('form.' + res)}</span>` : ''}

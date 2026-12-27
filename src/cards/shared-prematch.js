@@ -185,7 +185,7 @@ export const prematchStyles = css`
   /* A thin separator so adjacent same-colour segments (accent ≈ live on red
      skins) still show where one ends and the next begins. */
   .pred-seg + .pred-seg { box-shadow: inset 1px 0 0 var(--cl-bar-separator, rgba(255,255,255,0.32)); }
-  .pred-seg.home { background: var(--cl-accent, #6366f1); }
+  .pred-seg.home { background: var(--cl-accent, #0284c7); }
   .pred-seg.draw { background: #64748b; }
   .pred-seg.away { background: var(--cl-live, #ef4444); }
   .pred-legend {
@@ -202,7 +202,7 @@ export const prematchStyles = css`
     vertical-align: middle; position: relative; top: -1px;
     box-shadow: inset 0 0 0 1px var(--cl-bar-outline, rgba(255,255,255,0.14));
   }
-  .pred-l.home::before { background: var(--cl-accent, #6366f1); margin-right: 6px; }
+  .pred-l.home::before { background: var(--cl-accent, #0284c7); margin-right: 6px; }
   .pred-l.away::after { background: var(--cl-live, #ef4444); margin-left: 6px; }
   .pred-cmp { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
   .pred-cmp-head {
@@ -218,7 +218,7 @@ export const prematchStyles = css`
   }
   .pred-cmp-seg { height: 100%; }
   .pred-cmp-seg + .pred-cmp-seg { box-shadow: inset 1px 0 0 var(--cl-bar-separator, rgba(255,255,255,0.32)); }
-  .pred-cmp-seg.home { background: var(--cl-accent, #6366f1); }
+  .pred-cmp-seg.home { background: var(--cl-accent, #0284c7); }
   .pred-cmp-seg.away { background: var(--cl-live, #ef4444); }
   .pred-xg {
     margin-top: 8px; display: flex; justify-content: space-between; align-items: baseline;
@@ -261,7 +261,7 @@ export const prematchStyles = css`
   .odds-sign {
     font-size: 12px; font-weight: 900; line-height: 1; color: var(--cl-text-2, #94a3b8);
   }
-  .odds-col.home .odds-sign { color: var(--cl-accent, #6366f1); }
+  .odds-col.home .odds-sign { color: var(--cl-accent, #0284c7); }
   .odds-col.away .odds-sign { color: var(--cl-live, #ef4444); }
   .odds-team {
     font-size: 8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em;
@@ -273,7 +273,7 @@ export const prematchStyles = css`
     font-variant-numeric: tabular-nums; margin-top: 1px;
   }
   /* Subtle marker for the lowest (favourite) odd — not a recommendation. */
-  .odds-col.fav { background: var(--cl-accent-soft, rgba(99,102,241,0.10)); }
+  .odds-col.fav { background: var(--cl-accent-soft, rgba(var(--cl-accent-rgb, 2,132,199),0.10)); }
   .inj {
     margin: 8px 12px 4px;
     padding: 10px 12px;

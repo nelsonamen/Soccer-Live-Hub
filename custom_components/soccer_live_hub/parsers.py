@@ -16,6 +16,14 @@ def score(value):
     return value
 
 
+def side_score(row, field):
+    """Schedule nests tie-break scores under score, scoreboard flattens them."""
+    value = score(row.get(field))
+    if value is None and isinstance(row.get("score"), dict):
+        value = score(row["score"].get(field))
+    return value
+
+
 def match(event, league):
     comp = (event.get("competitions") or [{}])[0]
     status = comp.get("status") or event.get("status") or {}
@@ -29,9 +37,13 @@ def match(event, league):
             return None
     except (ValueError, TypeError):
         return None
-    sides = {x.get("homeAway"): x for x in comp.get("competitors", [])}
+    sides = {
+        x.get("homeAway"): x
+        for x in comp.get("competitors") or []
+        if isinstance(x, dict)
+    }
     if not all(
-        sides.get(side, {}).get("team", {}).get("id") for side in ("home", "away")
+        (sides.get(side, {}).get("team") or {}).get("id") for side in ("home", "away")
     ):
         return None
     phase = season.get("slug") or event.get("seasonType", {}).get("name", "")
@@ -94,8 +106,8 @@ def match(event, league):
                 if kind["state"] != "pre"
                 else "",
                 side + "_winner": row.get("winner"),
-                side + "_penalty": score(row.get("shootoutScore")),
-                side + "_aggregate": score(row.get("aggregateScore")),
+                side + "_penalty": side_score(row, "shootoutScore"),
+                side + "_aggregate": side_score(row, "aggregateScore"),
             }
         )
     return {k: v for k, v in item.items() if v is not None}
@@ -144,6 +156,90 @@ def standings(data):
     return groups
 
 
+def match_context(data):
+    """Map supplementary ESPN data by team ID, regardless of response order."""
+    out = {}
+    info = data.get("gameInfo") or {}
+    venue = (info.get("venue") or {}).get("fullName")
+    if venue:
+        out["venue"] = venue
+    attendance = info.get("attendance")
+    if isinstance(attendance, int) and attendance > 0:
+        out["attendance"] = attendance
+    for member in info.get("officials") or []:
+        role = (member.get("position") or {}).get("name")
+        if role == "Referee" and member.get("displayName"):
+            out["referee"] = member["displayName"]
+            break
+    game = ((data.get("header") or {}).get("competitions") or [{}])[0]
+    sides = {
+        str(row["team"]["id"]): row["homeAway"]
+        for row in game.get("competitors") or []
+        if row.get("homeAway") in ("home", "away") and (row.get("team") or {}).get("id")
+    }
+    for row in data.get("lastFiveGames") or []:
+        team_id = str((row.get("team") or {}).get("id"))
+        side = sides.get(team_id)
+        if not side:
+            continue
+        recent = []
+        for event in row.get("events") or []:
+            played = event.get("gameDate")
+            result = event.get("gameResult")
+            opponent = (event.get("opponent") or {}).get("displayName")
+            if not played or not opponent or result not in ("W", "D", "L"):
+                continue
+            if str(event.get("id")) == str((data.get("header") or {}).get("id")):
+                continue
+            if game.get("date") and played >= game["date"]:
+                continue
+            if team_id not in (
+                str(event.get("homeTeamId")),
+                str(event.get("awayTeamId")),
+            ):
+                continue
+            recent.append(
+                {
+                    "date": played,
+                    "opponent": opponent,
+                    "result": result,
+                    "home": str(event.get("homeTeamId")) == team_id,
+                    "home_score": event.get("homeTeamScore"),
+                    "away_score": event.get("awayTeamScore"),
+                }
+            )
+        if recent:
+            out[side + "_recent"] = sorted(
+                recent, key=lambda e: e["date"], reverse=True
+            )[:5]
+    for row in data.get("leaders") or []:
+        side = sides.get(str((row.get("team") or {}).get("id")))
+        if not side:
+            continue
+        leaders = []
+        for category in row.get("leaders") or []:
+            player = (category.get("leaders") or [{}])[0]
+            name = (player.get("athlete") or {}).get("displayName")
+            stat = (player.get("statistics") or [{}])[0]
+            if not stat and category.get("name") in (
+                "totalShots",
+                "accuratePasses",
+                "saves",
+                "defensiveInterventions",
+            ):
+                stat = {
+                    "name": category["name"],
+                    "displayValue": player.get("displayValue"),
+                }
+            if name and stat.get("name") and stat.get("displayValue") is not None:
+                leaders.append(
+                    {"name": name, "stat": stat["name"], "value": stat["displayValue"]}
+                )
+        if leaders:
+            out[side + "_leaders"] = leaders
+    return out
+
+
 def details(data):
     out = {"detail_loaded": True, "key_events": []}
     for row in data.get("rosters") or []:
@@ -163,12 +259,12 @@ def details(data):
             for p in row.get("roster") or []
             if p.get("athlete")
         ]
-    for row in (data.get("boxscore") or {}).get("teams", []):
+    for row in (data.get("boxscore") or {}).get("teams") or []:
         if row.get("homeAway") in ("home", "away"):
             out[row["homeAway"] + "_statistics"] = {
                 x["name"]: x.get("displayValue")
-                for x in row.get("statistics", [])
-                if x.get("name")
+                for x in row.get("statistics") or []
+                if x.get("name") and x.get("displayValue") is not None
             }
     for event in data.get("keyEvents") or []:
         kind = event.get("type") or {}
@@ -177,6 +273,9 @@ def details(data):
             for x in event.get("participants") or []
             if x.get("athlete")
         ]
+        # ESPN puts the incoming player first, then the outgoing player.
+        if kind.get("type") == "substitution" and len(players) == 2:
+            players.reverse()
         out["key_events"].append(
             {
                 "event_id": event.get("id"),
@@ -203,4 +302,5 @@ def details(data):
         "F",
     ):
         out["weather"] = {"temp": weather["temperature"], "unit": weather["unit"]}
+    out.update(match_context(data))
     return out

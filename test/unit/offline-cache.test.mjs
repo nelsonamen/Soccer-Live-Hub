@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { OfflineCache } from '../../src/cards/offline-cache.js';
+import { blendHassSources } from '../../src/cards/shared-source-blend.js';
 
 class StorageMock {
   constructor() {
@@ -83,4 +84,29 @@ test('partial sensor context checks each known field and rejects changed seasons
 test('rejects reassigned entities even with the same season', () => {
   OfflineCache.set('sensor.team', { config_entry_id: 'old', season_id: 4 });
   assert.equal(OfflineCache.get('sensor.team', { config_entry_id: 'new', season_id: 4 }), null);
+});
+
+test('mixed, domestic and European views keep independent offline results and seasons', () => {
+  const entity = 'sensor.team';
+  const league = {entity, league_slug: 'por.1'};
+  const cup = {entity, league_slug: 'uefa.champions'};
+  const attrs = {
+    hub_domain: 'soccer_live_hub', sensor_type: 'team_matches_mixed', team_id: '437',
+    competition_code: 'por.1', competitions: [{slug: 'por.1', season_year: 2026}],
+    matches: [{league_slug: 'por.1', state: 'pre', event_id: '1'}],
+    previous_matches: [{league_slug: 'uefa.champions', season_year: 2026, event_id: '2', state: 'post'}],
+  };
+  const hass = {states: {[entity]: {attributes: attrs}}};
+  for (const config of [league, cup, {entity}]) {
+    const data = blendHassSources(hass, config).states[entity].attributes;
+    OfflineCache.set(entity, data, config);
+  }
+  assert.equal(OfflineCache.get(entity, null, league).data.matches[0].event_id, '1');
+  assert.equal(OfflineCache.get(entity, null, cup).data.matches[0].event_id, '2');
+  assert.equal(OfflineCache.get(entity, null, {...league, season_year: 2027}), null);
+  assert.equal(OfflineCache.get(entity, null, {...cup, season_id: 2027}), null);
+  assert.equal(OfflineCache.get(entity, {team_id: '482'}, league), null);
+  assert.equal(OfflineCache.get(entity, null, league), null);
+  assert.equal(OfflineCache.get(entity).data.previous_matches.length, 1);
+  assert.equal(OfflineCache.get(entity, null, cup).data.season_year, 2026);
 });

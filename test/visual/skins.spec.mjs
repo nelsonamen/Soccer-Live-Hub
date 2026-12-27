@@ -16,6 +16,117 @@ async function open(page, params = {}) {
 
 const target = (page) => page.locator('#target');
 
+test('editor keeps the selected module, scroll and colours when HA recreates the preview', async ({page}) => {
+  const errors = await open(page, {mode: 'editor', lang: 'pt-PT'});
+  const results = await page.evaluate(async () => {
+    const editor = document.querySelector('soccer-live-hub-editor');
+    const root = document.createElement('hui-card-preview');
+    document.body.append(root);
+    const team = 'FC Porto', league = 'Primeira Liga', cup = 'Taça de Portugal';
+    const config = {
+      title: 'Desporto', type: 'custom:soccer-live-hub', appearance: 'ha',
+      modules: [
+        {id:'m1', type:'team', team, category:league, entity:'sensor.preview_team'},
+        {id:'m2', type:'last-match', team, category:league, entity:'sensor.preview_team'},
+        {id:'m3', type:'bracket', team, category:cup, entity:'sensor.preview_bracket'},
+      ],
+    };
+    const editorWrap = editor.parentElement;
+    editorWrap.style.cssText = 'height:280px;overflow:auto';
+    const key = 'soccer_live_hub_desporto_cat';
+    sessionStorage.setItem(key, cup);
+    let preview, change;
+    const mount = (cfg, attachFirst = false) => {
+      preview = document.createElement('soccer-live-hub');
+      if (attachFirst) root.replaceChildren(preview);
+      preview.setConfig(cfg);
+      preview.hass = window.__previewHass;
+      if (!attachFirst) root.replaceChildren(preview);
+    };
+    const snap = () => {
+      const child = preview._contentContainer.firstElementChild;
+      return [preview._activeModuleId, preview._activeCategory,
+        getComputedStyle(child).getPropertyValue('--cl-accent').trim()];
+    };
+    editor.setConfig(config);
+    mount(config);
+    editor._selectModule(0);
+    await editor.updateComplete;
+    await editor._subEditor.updateComplete;
+    editorWrap.scrollTop = 90;
+    editor.addEventListener('config-changed', e => {
+      change = e.detail.config;
+      mount(change);
+      editor.setConfig(change);
+    });
+    const toggle = editor._subEditor.shadowRoot.querySelector('[data-config-value=hide_broadcasts]');
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change'));
+    await editor.updateComplete;
+    const afterToggle = snap();
+    const scroll = editorWrap.scrollTop;
+    const changed = change.modules.filter(m => m.hide_broadcasts).map(m => m.id);
+    editor._selectModule(1);
+    await editor.updateComplete;
+    editor._updateSelectedModule('title', 'Último Jogo');
+    const second = snap();
+    sessionStorage.removeItem(key);
+    mount(change, true);
+    const reattached = snap();
+    editor._selectModule(2);
+    const firstPaint = snap();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const later = snap();
+    const themes = [];
+    for (const appearance of ['light', 'dark', 'ha']) {
+      mount({...change, appearance});
+      const bracket = preview._contentContainer.firstElementChild;
+      themes.push([bracket.dataset.appearance, snap()[2]]);
+    }
+    return {afterToggle, scroll, changed, second, reattached, firstPaint, later, themes,
+      savedPreview: Object.keys(change).some(k => k.startsWith('_preview'))};
+  });
+  const blue = '#0284c7';
+  expect(results.afterToggle).toEqual(['m1', 'Primeira Liga', blue]);
+  expect(results.scroll).toBe(90);
+  expect(results.changed).toEqual(['m1']);
+  expect(results.second).toEqual(['m2', 'Primeira Liga', blue]);
+  expect(results.reattached).toEqual(results.second);
+  expect(results.firstPaint).toEqual(['m3', 'Taça de Portugal', blue]);
+  expect(results.later).toEqual(results.firstPaint);
+  expect(results.themes).toEqual(['light', 'dark', 'ha'].map(theme => [theme, blue]));
+  expect(results.savedPreview).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('team history, last match and form agree on a shootout on a narrow screen', async ({page}) => {
+  await page.setViewportSize({width: 350, height: 800});
+  const errors = await open(page, {mode: 'hub', lang: 'pt-PT'});
+  const result = await page.evaluate(async () => {
+    const hub = document.querySelector('soccer-live-hub');
+    const team = 'FC Porto', entity = 'sensor.porto';
+    const match = {
+      home_team: team, away_team:'Paredes', home_abbrev:'FCP', away_abbrev:'PAR',
+      event_id:'101', state:'post', date:'20-11-2026 20:00', date_iso:'2026-11-20T20:00Z',
+      home_score:'1', away_score:'1', home_winner:true, home_penalty:3, away_penalty:1,
+    };
+    const attrs = {team_name:team, matches:[{...match, event_id:'102', state:'pre', date_iso:'2027-01-19T20:00Z'}], previous_matches:[match]};
+    hub.hass = {...window.__previewHass, states:{[entity]:{state:'pre', attributes:attrs}}};
+    hub.setConfig({layout:'stack', modules:['team', 'last-match', 'team-form'].map(type => ({
+      id:type, type, team, entity, show_previous_matches:true,
+    }))});
+    const children = [...hub.querySelector('.soccer-live-stack-wrapper').children];
+    await Promise.all(children.map(el => el.updateComplete));
+    const [history, last, form] = children.map(el => el.shadowRoot);
+    return [history.querySelector('.prev-score.tw')?.textContent,
+      last.querySelector('.score-center')?.textContent, form.querySelector('.pm-score.tracked-win')?.textContent,
+      Boolean(form.querySelector('.pm-res.w'))];
+  });
+  for (const text of result.slice(0, 3)) expect(text).toContain('3-1 pen.');
+  expect(result[3]).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 async function expectHealthyCard(page, label) {
   await expect(target(page).locator(':scope > *')).toHaveCount(1);
   const health = await page.evaluate(() => {
@@ -54,6 +165,9 @@ test('all Hub and module custom elements register cleanly without page errors', 
   });
   expect(errors).toEqual([]);
   expect(registered).toBe(true);
+  const picker = await page.evaluate(() => window.customCards
+    .map(card => card.type).filter(type => /^(custom:)?soccer-live/.test(type)));
+  expect(picker).toEqual(['soccer-live-hub']);
 });
 
 test('legacy soccer-live-card wrapper remains functional with card_type', async ({ page }) => {
@@ -139,14 +253,20 @@ test('Hub and Editor rename Chave to Eliminatórias and hide inner hide_header t
     editor._selectModule(1);
     await new Promise(r => setTimeout(r, 250));
     const subEditor = editor.shadowRoot.querySelector('soccer-live-bracket-editor');
+    subEditor.setConfig({...subEditor.config, style:'tree', tree_show_playoffs:true});
+    await subEditor.updateComplete;
     const hasHideHeader = Boolean(subEditor?.shadowRoot?.querySelector('[data-config-value="hide_header"]'));
     return {
       listText: editor.shadowRoot.textContent.replace(/\s+/g, ' '),
       hasSubEditor: Boolean(subEditor),
+      styleSelector: !!subEditor.shadowRoot.querySelector('[data-config-value="style"],[data-config-value="tree_show_playoffs"]'),
+      stale: 'style' in subEditor.config || 'tree_show_playoffs' in subEditor.config,
       hasHideHeader,
     };
   });
   expect(edState.hasSubEditor).toBe(true);
+  expect(edState.styleSelector).toBe(false);
+  expect(edState.stale).toBe(false);
   expect(edState.hasHideHeader).toBe(false);
   expect(edState.listText).toContain('Eliminatórias');
   expect(errors).toEqual([]);
@@ -607,12 +727,12 @@ test('documentation preview renders all six modules and switches appearance', as
   expect(errors).toEqual([]);
 });
 
-test('unconfirmed draw slots render in list, tree, schedule and next-match banner', async ({ page }) => {
+test('draw slots use the list even with legacy tree settings, and remain in schedule and banner', async ({ page }) => {
   const errors = await open(page);
   await page.setViewportSize({ width: 375, height: 900 });
   const result = await page.evaluate(async () => {
     const card = document.createElement('soccer-live-bracket');
-    const config = { entity: 'sensor.draw', my_team: 'Alpha', language: 'pt', style: 'list' };
+    const config = { entity: 'sensor.draw', my_team: 'Alpha', language: 'pt' };
     const game = { date_iso: new Date(Date.now() + 86400000).toISOString(), state: 'pre',
       home_team: 'Alpha', away_team: 'TBD', away_logo: 'wrong.png', time_tbd: true,
       home_score: 0, away_score: 0, season_info: 'quarterfinals' };
@@ -636,20 +756,20 @@ test('unconfirmed draw slots render in list, tree, schedule and next-match banne
     root.querySelector('.bracket-tab').click();
     card.setConfig({ ...config, style: 'tree' });
     await card.updateComplete;
-    const tree = texts('.mini-team [data-slot]');
-    const clipped = [...root.querySelectorAll('.mini-team [data-slot]')].some(el => el.scrollWidth > el.clientWidth + 1);
+    const legacy = texts('.tie-row [data-slot]');
+    const tree = root.querySelector('.tree-wrap') !== null;
     update([{ ...game, away_team: 'Echo', away_abbrev: 'ECH', away_logo: '' }]);
     await card.updateComplete;
-    return { list, banner, invalid, schedule, tree, clipped, confirmed: texts('.mini-team .abbr') };
+    return { list, banner, invalid, schedule, legacy, tree, confirmed: texts('.tie-row .tname') };
   });
-  for (const labels of [result.list, result.schedule, result.tree]) {
+  for (const labels of [result.list, result.schedule, result.legacy]) {
     expect(labels).toContain('Por definir');
     expect(labels).toContain('Charlie / Delta');
     expect(labels).toContain('Vencedor de QF 1');
   }
   expect(result.banner).toEqual(['Alpha', 'Por definir']);
   expect(result.invalid).toBe(0);
-  expect(result.clipped).toBe(false);
+  expect(result.tree).toBe(false);
   expect(result.confirmed).toContain('ECH');
   expect(errors).toEqual([]);
 });
@@ -704,6 +824,108 @@ test('Hub keeps its header stable and releases removed modules across layout cha
     return { stable, retained, empty, restored, stacked, title: hub.querySelector('.soccer-live-card-title').textContent.includes('Updated') };
   });
   expect(result).toEqual({ stable: true, retained: 1, empty: 0, restored: true, stacked: 2, title: true });
+  expect(errors).toEqual([]);
+});
+
+test('on-demand ESPN details survive new HA snapshots for finished and upcoming games', async ({page}) => {
+  await page.setViewportSize({width: 350, height: 800});
+  const errors = await open(page, {lang: 'pt'});
+  const result = await page.evaluate(async () => {
+    const reports = [];
+    for (const phase of ['post', 'pre']) {
+      const last = phase === 'post';
+      const card = document.createElement(last ? 'soccer-live-last-match' : 'soccer-live-team');
+      const entity = 'sensor.test';
+      const match = Object.freeze({event_id:'101', state:phase, league_slug:'por.1',
+        date_iso:'2026-12-17T20:00Z', date:'2026-12-17T20:00Z', home_team:'FC Porto',
+        away_team:'Arouca', home_score:last ? '2' : '', away_score:last ? '0' : ''});
+      const attributes = {team_name:'FC Porto', hub_domain:'soccer_live_hub', sensor_type:'team_matches_mixed',
+        detail_service:'soccer_live_hub.get_match_details', matches:[match]};
+      let calls = 0, reply;
+      const update = () => {
+        card.hass = {...window.__previewHass, states:{[entity]:{state:phase,
+          attributes:{...attributes, matches:[Object.freeze({...match})]}}}, callWS: req => {
+          if (req.service_data.match_id !== '101' || !req.return_response) throw Error('Wrong request');
+          calls++;
+          return new Promise(resolve => {reply = resolve;});
+        }};
+      };
+      card.setConfig({entity, language:'pt'});
+      document.querySelector('#target').replaceChildren(card);
+      update();
+      await card.updateComplete;
+      await card.updateComplete;
+      card.shadowRoot.querySelector(last ? '.lm-details-btn' : '.info-btn').click();
+      await card.updateComplete;
+      update();
+      await card.updateComplete;
+      const dialog = document.querySelector('dialog[open]');
+      const loading = dialog.innerText.includes('A carregar');
+      reply({response: {match: {
+        detail_loaded:true, venue:'Estádio do Dragão', referee:'Referee Test',
+        home_statistics: last ? {totalShots:'12', possessionPct:'52'} : {goalsConceded:'12'},
+        away_statistics: last ? {totalShots:'7', possessionPct:'48', yellowCards:'2'} : {goalsConceded:'21'},
+        home_recent:[{home:true, opponent:'Santa Clara', result:'D', home_score:'2', away_score:'2'}],
+        away_leaders:[{name:'Player Test', value:'7', stat:'totalGoals'}],
+        key_events:last ? [{type:'goal', type_text:'Goal', athletes:['Scorer Test'], clock:"52'"}] : [],
+        lineup_home:last ? [{name:'Starter Test', jersey:1, starter:true}] : [],
+      }}});
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const loaded = dialog.innerText.includes('Referee Test');
+      update();
+      await card.updateComplete;
+      const box = dialog.querySelector('.lmp-box,.popup-box');
+      reports.push({calls, loading, loaded, text:dialog.innerText,
+        bars:dialog.querySelectorAll('.lmp-bar').length,
+        overflow:box.scrollWidth - box.clientWidth, stats:dialog.querySelectorAll('.lmp-stat').length});
+      card.remove();
+    }
+    return reports;
+  });
+  for (const report of result) {
+    expect(report.calls).toBe(1);
+    expect(report.loading && report.loaded).toBe(true);
+    expect(report.overflow).toBeLessThanOrEqual(1);
+    expect(report.text).toContain('Santa Clara');
+    expect(report.text).toContain('Player Test');
+    expect(report.text).toContain('Árbitro');
+    expect(report.text).not.toContain('A carregar');
+  }
+  expect(result[0].stats).toBe(3);
+  expect(result[0].bars).toBe(2);
+  expect(result[0].text).toContain('Scorer Test');
+  expect(result[0].text).toContain('Starter Test');
+  expect(result[1].text.toLowerCase()).toContain('estatísticas da época');
+  expect(result[1].text).toContain('Golos sofridos');
+  expect(errors).toEqual([]);
+});
+
+test('a successful empty ESPN summary shows the same message in both sheets', async ({page}) => {
+  const errors = await open(page, {lang:'pt'});
+  const messages = await page.evaluate(async () => {
+    const result = [];
+    for (const phase of ['post', 'pre']) {
+      const last = phase === 'post';
+      const card = document.createElement(last ? 'soccer-live-last-match' : 'soccer-live-team');
+      const entity = 'sensor.test';
+      const match = {event_id:'101', state:phase, league_slug:'por.1', date:'2026-12-17T20:00Z',
+        home_team:'FC Porto', away_team:'Arouca', detail_loaded:true, key_events:[]};
+      card.setConfig({entity, language:'pt'});
+      document.querySelector('#target').replaceChildren(card);
+      card.hass = {...window.__previewHass, states:{[entity]:{state:phase, attributes:{
+        team_name:'FC Porto', hub_domain:'soccer_live_hub', matches:[match],
+        detail_service:'soccer_live_hub.get_match_details'}}}};
+      await card.updateComplete;
+      await card.updateComplete;
+      card.shadowRoot.querySelector(last ? '.lm-details-btn' : '.info-btn').click();
+      await card.updateComplete;
+      result.push(document.querySelector('dialog[open] .lmp-empty-info')?.innerText);
+      card.remove();
+    }
+    return result;
+  });
+  expect(messages[0]).toContain('indisponíveis');
+  expect(messages[1]).toBe(messages[0]);
   expect(errors).toEqual([]);
 });
 
@@ -780,6 +1002,99 @@ test('Hub resolves team sensors after configuration in tabs and stack', async ({
   const teams = page.locator('#target soccer-live-team');
   await expect(teams).toHaveCount(2);
   for (const team of await teams.all()) await expect(team.locator('ha-card')).toContainText('Nacional');
+  expect(errors).toEqual([]);
+});
+
+test('knockout ties and schedule open the exact ESPN match on demand', async ({page}) => {
+  await page.setViewportSize({width:360,height:800});
+  const errors = await open(page, {lang:'pt'});
+  await page.evaluate(() => {
+    const card = document.createElement('soccer-live-bracket');
+    card.setConfig({entity:'sensor.cup',my_team:'FC Porto',language:'pt'});
+    const base = {season_info:'Round 5',state:'post',league_slug:'por.taca.portugal'};
+    const matches = [
+      {...base,event_id:'401931828',home_team:'Uniao Leiria',away_team:'FC Porto',
+        date_iso:'2026-12-17T19:00Z',home_score:'0',away_score:'2'},
+      {...base,event_id:'401931836',home_team:'Vianense',away_team:'Mafra',
+        date_iso:'2026-12-16T14:00Z',home_score:'0',away_score:'0',home_penalty:3,away_penalty:5},
+      {...base,event_id:'3',state:'pre',home_team:'TBD',away_team:'TBD',date_iso:'2026-12-31T14:00Z'},
+    ];
+    window.requests = [];
+    card.hass = {...window.__previewHass, states:{'sensor.cup':{state:'post',attributes:{
+      matches, hub_domain:'soccer_live_hub', detail_service:'soccer_live_hub.get_match_details'}}},
+      callWS:async req=>{
+        window.requests.push(req.service_data.match_id);
+        const venue = req.service_data.match_id === '401931828' ? 'Magalhães Pessoa' : 'José de Matos';
+        return {response:{match:{detail_loaded:true,venue}}};
+      }};
+    document.querySelector('#target').replaceChildren(card);
+  });
+  const card = page.locator('#target soccer-live-bracket');
+  const dialog = page.locator('dialog[open]');
+  const selected = card.locator('.tie.my-team');
+  await expect(selected).toHaveAccessibleName(/Leiria.*FC Porto/);
+  await expect(card.locator('.tie[role="button"]')).toHaveCount(2);
+  expect(await page.evaluate(() => window.requests)).toEqual([]);
+  await selected.click();
+  await expect(dialog).toContainText('Magalhães Pessoa');
+  await expect(dialog.locator('.popup-score')).toHaveText('0 - 2');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await card.locator('.tie.other-team[role="button"]').press('Enter');
+  await expect(dialog).toContainText('José de Matos');
+  await expect(dialog).toContainText('3-5 pen.');
+  expect(await dialog.locator('.popup-box').evaluate(box => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(1);
+  await dialog.locator('.popup-close-btn').click();
+  await card.locator('.bracket-tab').last().click();
+  await card.locator('.sched-match.my-team').press('Space');
+  await expect(dialog).toContainText('Magalhães Pessoa');
+  expect(await page.evaluate(() => window.requests)).toEqual(['401931828','401931836','401931828']);
+  await card.evaluate(el => el.remove());
+  await expect(dialog).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('each leg has its own details and a late reply cannot overwrite the other leg', async ({page}) => {
+  const errors = await open(page, {lang:'pt'});
+  await page.evaluate(() => {
+    const card = document.createElement('soccer-live-bracket');
+    card.setConfig({entity:'sensor.cup',matches_entity:'sensor.calendar',my_team:'FC Porto',language:'pt'});
+    const base = {season_info:'Semi-finals',tie_id:'9',league_slug:'por.taca.portugal'};
+    const matches = [
+      {...base,event_id:'100',home_team:'Arouca',away_team:'FC Porto',
+        date_iso:'2026-12-17T19:00Z',state:'post',home_score:'1',away_score:'2'},
+      {...base,event_id:'101',home_team:'FC Porto',away_team:'Arouca',
+        date_iso:'2026-12-31T19:00Z',state:'pre'},
+    ];
+    window.requests = [];
+    window.reply = {};
+    card.hass = {...window.__previewHass, states:{
+      'sensor.cup':{state:'pre',attributes:{}},
+      'sensor.calendar':{state:'pre',attributes:{
+        matches,hub_domain:'soccer_live_hub',detail_service:'soccer_live_hub.get_match_details'}}},
+      callWS:req=>new Promise(resolve=>{
+        const id = req.service_data.match_id;
+        window.requests.push(id);
+        window.reply[id] = venue=>resolve({response:{match:{detail_loaded:true,venue}}});
+      })};
+    document.querySelector('#target').replaceChildren(card);
+  });
+  const card = page.locator('#target soccer-live-bracket');
+  await card.locator('.tie.my-team').click();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog.locator('.popup-legs [aria-pressed=true]')).toHaveText('2.ª mão');
+  expect(await page.evaluate(() => window.requests)).toEqual(['101']);
+  await dialog.getByRole('button',{name:'1.ª mão'}).click();
+  await page.evaluate(() => {window.reply['100']('Municipal'); window.reply['101']('Dragão');});
+  await expect(dialog).toContainText('Municipal');
+  await expect(dialog).not.toContainText('Dragão');
+  await expect(dialog.locator('.popup-score')).toHaveText('1 - 2');
+  await dialog.getByRole('button',{name:'2.ª mão'}).click();
+  await expect(dialog).toContainText('Dragão');
+  await expect(dialog.locator('.popup-score')).toHaveText('VS');
+  expect(await page.evaluate(() => window.requests)).toEqual(['101','100']);
+  await card.evaluate(el => el.setConfig({entity:'sensor.different'}));
+  await expect(dialog).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

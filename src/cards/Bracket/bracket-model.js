@@ -1,6 +1,6 @@
 /**
  * Pure, competition-agnostic model helpers for Tournament / Bracket round
- * parsing, season/competition filtering, track separation (main knockout tree
+ * parsing, season/competition filtering, track separation (main knockout rounds
  * vs parallel promotion/relegation play-offs), progression alignment, generic
  * advancing-winner inference, and match-based cup synthesis.
  */
@@ -892,7 +892,7 @@ export function groupParallelRoundByDivision(round) {
     }));
 }
 
-/** Separate sorted rounds into main knockout tree, parallel promotion/relegation play-offs, and placement games. */
+/** Separate sorted rounds into main knockout rounds, parallel promotion/relegation play-offs, and placement games. */
 export function splitBracketTracks(rounds) {
   const mainRounds = [];
   const parallelRounds = [];

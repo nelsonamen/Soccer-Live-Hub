@@ -10,3 +10,15 @@ export function scoreText(v, fallback = '0') {
   }
   return v;
 }
+
+export function shootoutText(outcome, label) {
+  if (!outcome.completed || outcome.penHome == null || outcome.penAway == null) return '';
+  return `${outcome.penHome}-${outcome.penAway} ${label}`;
+}
+
+export function finalStatusText(outcome, translate) {
+  if (outcome.hasPenalties || outcome.statusCode === 'PEN') {
+    return shootoutText(outcome, translate('status.pen_short')) || translate('status.pen');
+  }
+  return translate(outcome.statusCode === 'AET' ? 'status.extra_time' : 'status.full_time');
+}

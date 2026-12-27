@@ -560,7 +560,7 @@ function hasLegData(leg) {
 
 /**
  * Resolve a bracket tie (1-leg or 2-leg) consistently across list cards,
- * tree mini-ties, and winner/badge logic.
+ * and winner/badge logic.
  */
 export function resolveTieOutcome(tie) {
   if (tie?.pendingParticipants) {
@@ -743,4 +743,16 @@ export function isTeamResultForSide(match, trackedTeam) {
   const mySide = isHome ? 'a' : 'b';
   if (outcome.winnerSide) return outcome.winnerSide === mySide ? 'W' : 'L';
   return 'D';
+}
+
+// Historical rows can omit state and use the short home/away field names.
+export function headToHeadResult(game, trackedTeam) {
+  const match = {
+    ...game, state: game.state || 'post',
+    home_team: game.home_team || game.home || '',
+    away_team: game.away_team || game.away || '',
+  };
+  const outcome = resolveMatchOutcome(match);
+  const result = isTeamResultForSide(match, trackedTeam);
+  return { outcome, result, scoreClass: ({W:'win', L:'loss', D:'draw'})[result] || '' };
 }

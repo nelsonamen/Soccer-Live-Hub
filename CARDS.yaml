@@ -32,24 +32,20 @@ modules:
   - id: cup
     type: bracket
     entity: sensor.example_cup_matches
-    style: tree
     team: FC Porto
 ---
-# Standalone knockout tree with an explicit schedule and group tables.
+# Standalone knockout list with an explicit schedule and group tables.
 type: custom:soccer-live-hub
 card_type: bracket
 entity: sensor.example_competition_matches
 matches_entity: sensor.example_competition_matches
 groups_entity: sensor.example_competition_standings
-style: tree
-tree_show_playoffs: true
 language: pt
 ---
 # A cup without a dedicated bracket sensor. Use the full competition calendar.
 type: custom:soccer-live-hub
 card_type: bracket
 entity: sensor.example_cup_matches
-style: list
 ---
 # Standalone team view. The entity should provide matches for the selected team.
 type: custom:soccer-live-hub

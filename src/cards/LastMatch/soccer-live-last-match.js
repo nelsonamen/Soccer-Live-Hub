@@ -4,18 +4,18 @@ import { skinStyles, applySkin } from "../../skins.js";
 import { renderInfoState, renderSyncStatusOrEmpty } from "../card-error.js";
 import { OfflineCache } from "../offline-cache.js";
 import { displayCompetitionName, resolveCompetitionLogo, pickLeagueInfo } from "../shared-competition.js";
-import { scoreText } from "../shared-score.js";
+import { scoreText, shootoutText, finalStatusText } from "../shared-score.js";
 import { standingText } from "../shared-standing.js";
 import { pickLastMatch } from "../shared-last-match.js";
-import { renderPopupTimeline, renderPopupLineup, renderPopupSectionStyles } from "../shared-match-sections.js";
+import { renderPopupStats, renderGameDetails, renderTeamContext, renderPopupTimeline, renderPopupLineup, renderPopupSectionStyles } from "../shared-match-sections.js";
 import { pitchStyles } from "../shared-pitch.js";
 import { matchStatRows, translateStatKey } from "../shared-stat-labels.js";
 import { renderMatchMeta, matchMetaStyles } from "../shared-match-meta.js";
 import { soccerCardShellStyles } from "../card-shell.js";
 import { renderSoccerHeader, renderSoccerBadge, soccerHeaderStyles } from "../shared-header.js";
-import { requestMatchDetails, matchHasDetails } from "../shared-detail-loader.js";
+import { PopupDetails } from "../shared-detail-loader.js";
 import { historicalH2H } from "../shared-archive-model.js";
-import { teamMatchesName, resolveMatchOutcome, isTeamResultForSide } from "../shared-match-result.js";
+import { teamMatchesName, resolveMatchOutcome, headToHeadResult } from "../shared-match-result.js";
 import { localizeTeamName } from "../shared-localization.js";
 
 /**
@@ -39,7 +39,7 @@ class SoccerLiveLastMatchCard extends LitElement {
     if ((changed.has("hass") || changed.has("_config")) && this._config) {
       const stateObj = this.hass?.states[this._config.entity];
       if (stateObj && stateObj.state !== "unavailable") {
-        OfflineCache.set(this._config.entity, stateObj.attributes);
+        OfflineCache.set(this._config.entity, stateObj.attributes, this._config);
       }
     }
     if (this._showDetails && this.isConnected && (changed.has("_showDetails") || changed.has("hass") || changed.has("_config"))) {
@@ -84,14 +84,6 @@ class SoccerLiveLastMatchCard extends LitElement {
     return html`<ha-card>${this._renderMatch(match)}</ha-card>`;
   }
 
-  _hasDetails(match) {
-    return !!match;
-  }
-
-  _renderStatusBadge(match) {
-    return html`<span class="status-badge finished">${this._t('status.finished')}</span>`;
-  }
-
   _renderClock(match) {
     const code = resolveMatchOutcome(match).statusCode;
     const label = code === 'PEN' ? this._t('status.shootout')
@@ -119,19 +111,6 @@ class SoccerLiveLastMatchCard extends LitElement {
     return text ? html`<div class="standing-summary">${text}</div>` : '';
   }
 
-  _renderForm(formStr) {
-    if (!formStr || formStr === 'N/A') return '';
-    const letters = String(formStr).replace(/[^WLDwld]/g, '').toUpperCase();
-    if (letters.length < 2) return '';
-    const recent = letters.slice(-5).split('');
-    const labelOf = (l) => this._t('form.' + l);
-    return html`
-      <div class="form-pills">
-        ${recent.map(l => html`<div class="form-pill ${l}">${labelOf(l)}</div>`)}
-      </div>
-    `;
-  }
-
   _renderMatch(match) {
     const lang = resolveLang(this.hass, this._config);
     const attrs = this._attrs() || {};
@@ -148,6 +127,7 @@ class SoccerLiveLastMatchCard extends LitElement {
     const competition = displayCompetitionName(leagueName, lang);
 
     const outcome = resolveMatchOutcome(match);
+    const pens = shootoutText(outcome, this._t('status.pen_short'));
     const homeWin = outcome.winnerSide === "home";
     const awayWin = outcome.winnerSide === "away";
     const homeDisplay = match.home_team ? localizeTeamName(match.home_team, lang) : (match.home_abbrev || "?");
@@ -178,6 +158,7 @@ class SoccerLiveLastMatchCard extends LitElement {
             <span class="dash">-</span>
             <span class="${awayWin ? "win" : ""}">${scoreText(match.away_score, "–")}</span>
           </div>
+          ${pens ? html`<small>${pens}</small>` : ''}
           ${this._renderClock(match)}
         </div>
 
@@ -193,30 +174,16 @@ class SoccerLiveLastMatchCard extends LitElement {
 
       ${this._config.hide_meta !== true ? renderMatchMeta(match, { lang, t: (k, vars) => this._t(k, vars), showDate: true, hideBroadcasts: true }) : ""}
 
-      ${this._hasDetails(match) ? html`
-        <div class="lm-actions">
-          <button class="lm-details-btn" @click=${() => this._openDetails(match)}>
-            ${this._t("team.details")} ›
-          </button>
-        </div>` : ""}
+      <div class="lm-actions">
+        <button class="lm-details-btn" @click=${this._openDetails}>${this._t("team.details")} ›</button>
+      </div>
     `;
   }
 
-  async _openDetails(match) {
+  _details = new PopupDetails();
+
+  _openDetails() {
     this._showDetails = true;
-    const attrs = this._attrs();
-    if (attrs?.detail_service && !matchHasDetails(match)) {
-      try {
-        await requestMatchDetails(this.hass, attrs, match);
-      } catch (_) {
-        /* optional enhancement */
-      } finally {
-        this.requestUpdate();
-        if (this._portal && this._showDetails) {
-          this._renderDetailsPortal();
-        }
-      }
-    }
   }
 
   // ─── Details popup (portal in document.body, so it escapes the card) ────────
@@ -226,8 +193,12 @@ class SoccerLiveLastMatchCard extends LitElement {
       category: this._config.category || this._config.competition,
       lang: resolveLang(this.hass, this._config),
     };
-    const match = pickLastMatch(this._attrs(), options);
-    if (!match) { this._showDetails = false; return; }
+    const attrs = this._attrs();
+    const fixture = pickLastMatch(attrs, options);
+    if (!fixture) { this._showDetails = false; return; }
+    const match = this._details.read(this.hass, attrs, fixture, () => {
+      if (this.isConnected && this._showDetails) this._renderDetailsPortal();
+    });
 
     if (!this._portal) {
       this._portal = document.createElement("dialog");
@@ -248,6 +219,7 @@ class SoccerLiveLastMatchCard extends LitElement {
   }
 
   _removeDetailsPortal() {
+    this._details.clear();
     if (!this._portal) return;
     if (this._portal.open) this._portal.close();
     this._portal.removeEventListener("cancel", this._cancel);
@@ -346,24 +318,16 @@ class SoccerLiveLastMatchCard extends LitElement {
       : "";
     const competition = displayCompetitionName(match.league_name, lang);
 
-    const statsContent = this._renderStats(match, translate);
-    const timelineContent = renderPopupTimeline(match, { translate });
-    // Only show separate text event groups if there is NO rich timeline
-    const eventsContent = (!timelineContent || timelineContent === '')
-      ? this._renderPopupEventGroups(match)
-      : '';
-    const ratingsContent = this._renderRatings(match);
-    const lineupContent = renderPopupLineup(match, { translate });
-    const h2hContent = this._renderH2H(match, translate);
-
-    const hasAnyContent = !!(
-      (statsContent && statsContent !== '') ||
-      (eventsContent && eventsContent !== '') ||
-      (ratingsContent && ratingsContent !== '') ||
-      (timelineContent && timelineContent !== '') ||
-      (lineupContent && lineupContent !== '') ||
-      (h2hContent && h2hContent !== '')
-    );
+    const timeline = renderPopupTimeline(match, { translate });
+    const details = renderGameDetails(match, translate, [
+      renderPopupStats(match, translate),
+      timeline ? '' : this._renderPopupEventGroups(match),
+      this._renderRatings(match),
+      timeline,
+      renderPopupLineup(match, { translate }),
+      this._renderH2H(match, translate),
+      renderTeamContext(match, translate),
+    ]);
 
     return html`
       <div class="lmp-box">
@@ -372,71 +336,16 @@ class SoccerLiveLastMatchCard extends LitElement {
           <img class="lmp-logo" src="${match.home_logo}" alt="" @error=${e => e.target.style.display = "none"}>
           <div class="lmp-center">
             <div class="lmp-score">${scoreText(match.home_score, "-")}<span> – </span>${scoreText(match.away_score, "-")}</div>
-            <div class="lmp-ft">${this._t("status.full_time")}</div>
+            <div class="lmp-ft">${finalStatusText(resolveMatchOutcome(match), translate)}</div>
           </div>
           <img class="lmp-logo" src="${match.away_logo}" alt="" @error=${e => e.target.style.display = "none"}>
         </div>
         <p class="lmp-teams"><strong>${match.home_team}</strong> – <strong>${match.away_team}</strong></p>
-        ${competition || dateStr ? html`<p class="lmp-meta">${[competition, dateStr].filter(Boolean).join(" · ")}${match.venue && match.venue !== "N/A" ? ` · ${match.venue}` : ""}</p>` : ""}
-
-        ${hasAnyContent ? html`
-          ${statsContent}
-          ${eventsContent}
-          ${ratingsContent}
-          ${timelineContent}
-          ${lineupContent}
-          ${h2hContent}
-        ` : html`
-          <div class="lmp-empty-info" style="padding:20px 16px;text-align:center;color:var(--secondary-text-color,#64748b);background:rgba(0,0,0,0.03);border-radius:12px;margin:16px 0;font-size:13px;font-weight:500;">
-            ℹ️ ${this._t('last_match.details_unavailable') || 'Estatísticas e detalhes indisponíveis para este jogo'}
-          </div>
-        `}
-
+        ${competition || dateStr ? html`<p class="lmp-meta">${[competition, dateStr].filter(Boolean).join(" · ")}</p>` : ""}
+        ${details}
         <button class="lmp-done" @click=${() => { this._showDetails = false; }}>${this._t("last_match.close")}</button>
       </div>
     `;
-  }
-
-  _renderStats(match, translate) {
-    let homeStats = match.home_statistics || match.statistics?.home || match.stats?.home || match.homeStats || {};
-    let awayStats = match.away_statistics || match.statistics?.away || match.stats?.away || match.awayStats || {};
-
-    if (Array.isArray(match.statistics)) {
-      homeStats = {};
-      awayStats = {};
-      for (const item of match.statistics) {
-        const k = item.name || item.type || item.key;
-        if (k) {
-          homeStats[k] = item.home ?? item.home_value;
-          awayStats[k] = item.away ?? item.away_value;
-        }
-      }
-    }
-
-    const rows = matchStatRows(homeStats, awayStats);
-    if (!rows.length) return "";
-    const num = v => {
-      const n = parseFloat(String(v).replace("%", ""));
-      return Number.isFinite(n) ? n : 0;
-    };
-    return html`
-      <div class="mp-section">
-        <h5 class="mp-section-title">${this._t("tab.stats")}</h5>
-        <div class="lmp-stats">
-          ${rows.map(r => {
-            const h = num(r.home), a = num(r.away);
-            const total = h + a;
-            const hp = total > 0 ? Math.round((h / total) * 100) : 50;
-            return html`
-              <div class="lmp-stat">
-                <span class="lmp-stat-h">${r.home ?? "-"}</span>
-                <span class="lmp-stat-label">${translateStatKey(r.key, translate)}</span>
-                <span class="lmp-stat-a">${r.away ?? "-"}</span>
-              </div>
-              <div class="lmp-bar"><div class="lmp-bar-h" style="width:${hp}%"></div><div class="lmp-bar-a" style="width:${100 - hp}%"></div></div>`;
-          })}
-        </div>
-      </div>`;
   }
 
   _ratingChip(rating) {
@@ -506,18 +415,6 @@ class SoccerLiveLastMatchCard extends LitElement {
     const attrs = this._attrs() || {};
     const tracked = (this._config.my_team || this._config.team_name || attrs.team_name
       || match.home_team || "").toLowerCase();
-    const outcome = (g) => {
-      const res = isTeamResultForSide({
-        ...g,
-        state: g.state || 'post',
-        home_team: g.home_team || g.home || '',
-        away_team: g.away_team || g.away || '',
-      }, tracked);
-      if (res === 'W') return 'win';
-      if (res === 'L') return 'loss';
-      if (res === 'D') return 'draw';
-      return '';
-    };
     const lang = resolveLang(this.hass, this._config);
     const dateOf = (g) => {
       const d = parseMatchDate(g.date_iso || g.date);
@@ -527,8 +424,19 @@ class SoccerLiveLastMatchCard extends LitElement {
       <div class="mp-section">
         <h5 class="mp-section-title">${translate("popup.h2h")}</h5>
         <div class="lmp-h2h">
-          ${h2h.slice(0, 6).map(g => html`
-            <div><span>${g.home_team || g.home}</span><div class="lmp-h2h-mid"><b class="lmp-h2h-score ${outcome(g)}">${scoreText(g.home_score, "-")} – ${scoreText(g.away_score, "-")}</b>${dateOf(g) ? html`<small class="lmp-h2h-date">${dateOf(g)}</small>` : ""}</div><span>${g.away_team || g.away}</span></div>`)}
+          ${h2h.slice(0, 6).map(g => {
+            const {outcome, scoreClass} = headToHeadResult(g, tracked);
+            const pens = shootoutText(outcome, this._t('status.pen_short'));
+            return html`<div>
+              <span>${g.home_team || g.home}</span>
+              <div class="lmp-h2h-mid">
+                <b class="lmp-h2h-score ${scoreClass}">${scoreText(g.home_score, "-")} – ${scoreText(g.away_score, "-")}</b>
+                ${pens ? html`<small>${pens}</small>` : ""}
+                ${dateOf(g) ? html`<small class="lmp-h2h-date">${dateOf(g)}</small>` : ""}
+              </div>
+              <span>${g.away_team || g.away}</span>
+            </div>`;
+          })}
         </div>
       </div>`;
   }
@@ -536,8 +444,6 @@ class SoccerLiveLastMatchCard extends LitElement {
   _portalStyles() {
     return html`<style>
       ${pitchStyles.cssText}
-      .mp-section { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--cl-surface, rgba(127,127,127,0.06)); border-left: 3px solid var(--cl-accent, #6366f1); }
-      .mp-section-title { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; color: var(--cl-text, var(--primary-text-color)); }
       .soccer-live-last-match-portal {
         border: 0; padding: 0; margin: auto; max-width: none; max-height: none;
         width: 100vw; height: 100vh; background: transparent; overflow: auto;
@@ -563,20 +469,12 @@ class SoccerLiveLastMatchCard extends LitElement {
       .lmp-ft { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--cl-text-2, var(--secondary-text-color, #64748b)); }
       .lmp-teams { text-align: center; margin: 6px 0 2px; font-weight: 700; color: var(--cl-text, var(--primary-text-color, #0f172a)); }
       .lmp-meta { text-align: center; font-size: 0.82rem; color: var(--cl-text-2, var(--secondary-text-color, #64748b)); margin: 0 0 4px; }
-      .lmp-stats { display: flex; flex-direction: column; gap: 8px; }
-      .lmp-stat { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; font-size: 0.85rem; }
-      .lmp-stat-label { text-align: center; color: var(--cl-text-2, var(--secondary-text-color, #64748b)); }
-      .lmp-stat-h, .lmp-stat-a { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--cl-text, var(--primary-text-color, #0f172a)); }
-      .lmp-stat-a { text-align: right; }
-      .lmp-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; background: var(--cl-divider, rgba(127,127,127,0.2)); }
-      .lmp-bar-h { background: var(--cl-accent, #3b82f6); }
-      .lmp-bar-a { background: var(--cl-text-2, #9aa0a6); opacity: 0.6; }
       .lmp-event-group { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; border-left: 3px solid; background: var(--cl-surface, rgba(127,127,127,0.06)); }
-      .lmp-event-group.goal { border-color: #6366f1; background: rgba(99,102,241,0.08); }
+      .lmp-event-group.goal { border-color: var(--cl-accent, #0284c7); background: rgba(var(--cl-accent-rgb, 2,132,199),0.08); }
       .lmp-event-group.yellow { border-color: #d97706; background: rgba(245,158,11,0.08); }
       .lmp-event-group.red { border-color: #ef4444; background: rgba(239,68,68,0.08); }
       .lmp-event-title { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
-      .lmp-event-group.goal .lmp-event-title { color: #6366f1; }
+      .lmp-event-group.goal .lmp-event-title { color: var(--cl-accent, #0284c7); }
       .lmp-event-group.yellow .lmp-event-title { color: #d97706; }
       .lmp-event-group.red .lmp-event-title { color: #ef4444; }
       .lmp-event-list { margin: 0; padding-left: 18px; font-size: 0.85rem; color: var(--cl-text, var(--primary-text-color, #0f172a)); }
@@ -602,7 +500,7 @@ class SoccerLiveLastMatchCard extends LitElement {
       .lmp-done {
         margin-top: 20px; width: 100%; padding: 12px 20px; border: 0; border-radius: 12px;
         cursor: pointer; font-weight: 800; font-size: 14px; color: #fff;
-        background: linear-gradient(135deg, var(--cl-accent, #6366f1), var(--cl-accent-2, var(--cl-accent, #ec4899)));
+        background: linear-gradient(135deg, var(--cl-accent, #0284c7), var(--cl-accent-2, #0f172a));
       }
       .lmp-done:hover { filter: brightness(1.08); }
     </style>`;
@@ -612,8 +510,6 @@ class SoccerLiveLastMatchCard extends LitElement {
     return [skinStyles, soccerCardShellStyles, soccerHeaderStyles, matchMetaStyles, css`
       :host { display: block; }
       ha-card { padding: 16px 18px; overflow: hidden; background: var(--cl-bg); color: var(--cl-text); border-radius: 20px; }
-      .status-badge { font-size: 10px; font-weight: 800; padding: 5px 12px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.06em; display: inline-flex; align-items: center; gap: 5px; }
-      .status-badge.finished { background: var(--cl-green, #10b981); color: #fff; }
       .clock.finished { font-size: 11px; font-weight: 700; color: var(--cl-text-2); background: var(--cl-surface, rgba(255,255,255,0.06)); padding: 4px 10px; border-radius: 99px; text-transform: uppercase; letter-spacing: 0.05em; }
       .record { display: flex; gap: 4px; font-size: 10px; font-weight: 800; justify-content: center; }
       .rec { padding: 2px 6px; border-radius: 4px; }
@@ -621,11 +517,6 @@ class SoccerLiveLastMatchCard extends LitElement {
       .rec-d { background: var(--cl-text-2, #64748b); color: #fff; }
       .rec-l { background: #ef4444; color: #fff; }
       .standing-summary { font-size: 11px; font-weight: 700; color: var(--cl-accent); text-align: center; }
-      .form-pills { display: flex; gap: 3px; justify-content: center; }
-      .form-pill { width: 18px; height: 18px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; }
-      .form-pill.W, .form-pill.w { background: #22c55e; color: #fff; }
-      .form-pill.D, .form-pill.d { background: var(--cl-text-2, #64748b); color: #fff; }
-      .form-pill.L, .form-pill.l { background: #ef4444; color: #fff; }
       .my-team { font-weight: 800; color: var(--cl-accent); }
       .scoreboard { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 16px 12px 14px; }
       .team-side { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; min-width: 0; }

@@ -1,6 +1,6 @@
-import { LitElement, html, css, render } from "lit";
-import { t, resolveLang, parseMatchDate, formatMatchDate, formatDateOnly } from "../../i18n.js";
-import { scoreText } from "../shared-score.js";
+import { LitElement, html, css, nothing } from "lit";
+import { t, resolveLang, parseMatchDate, formatDateOnly } from "../../i18n.js";
+import { scoreText, shootoutText } from "../shared-score.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { resolveCompact } from "../../skin-config.js";
 import { normalizeCssColor } from "../../skin-colors.js";
@@ -10,16 +10,13 @@ import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from "../ca
 import { OfflineCache } from "../offline-cache.js";
 import { soccerHeaderStyles } from '../shared-header.js';
 import { renderMatchMeta, matchMetaStyles } from '../shared-match-meta.js';
-import { renderPrediction, renderOdds, renderInjuries, prematchStyles } from '../shared-prematch.js';
 import { standingText } from '../shared-standing.js';
-import { EVENT_I18N, translateMatchStatus } from '../shared-event-i18n.js';
+import { EVENT_I18N } from '../shared-event-i18n.js';
 import { displayCompetitionName, resolveCompetitionLogo, pickLeagueInfo } from '../shared-competition.js';
 import { kickoffDurationParts } from '../shared-match-popup-model.js';
-import { pitchStyles } from '../shared-pitch.js';
-import { matchHasDetails, requestMatchDetails, updatedMatch } from '../shared-detail-loader.js';
+import { MatchDialog } from '../shared-match-dialog.js';
 import { hubLiveEvents, claimLiveEvent, liveEventToast } from '../shared-live-event.js';
-import { renderPopupLineup, renderPopupSectionStyles, renderPopupTimeline } from '../shared-match-sections.js';
-import { teamMatchesName } from '../shared-match-result.js';
+import { teamMatchesName, resolveMatchOutcome, headToHeadResult } from '../shared-match-result.js';
 import { localizeTeamName } from '../shared-localization.js';
 import { matchTimestamp } from '../shared-match-order.js';
 import { resolveRoundInfo } from '../Bracket/bracket-model.js';
@@ -34,8 +31,6 @@ import { resolveRoundInfo } from '../Bracket/bracket-model.js';
  * @property {object} hass - Home Assistant instance
  * @property {object} _config - Card configuration (entity, skin, language, etc.)
  * @property {boolean} _isLoading - Loading state while fetching data
- * @property {boolean} showPopup - Whether to show match details popup
- * @property {object} activeMatch - Currently selected match for popup display
  * @property {Array} _eventSubscriptions - Event listener unsubscribe functions
  * @property {string} _toastMessage - Toast notification message
  * @property {boolean} _toastVisible - Toast visibility state
@@ -43,7 +38,6 @@ import { resolveRoundInfo } from '../Bracket/bracket-model.js';
  * @method render() - Renders the card with match info, stats, and popups
  * @method updated(changedProperties) - Handles property changes, refreshes match details
  * @method _getMatch(stateObj) - Extracts primary match from state attributes
- * @method _renderPopup() - Renders detailed match information popup
  */
 class SoccerLiveTeamCard extends LitElement {
   static get properties() {
@@ -54,8 +48,6 @@ class SoccerLiveTeamCard extends LitElement {
       _config: {},
       /** @type {boolean} Loading state while fetching data */
       _isLoading: { type: Boolean },
-      showPopup: { type: Boolean },
-      activeMatch: { type: Object },
       _eventSubscriptions: { type: Array },
       _toastMessage: { type: String },
       _toastVisible: { type: Boolean },
@@ -72,14 +64,13 @@ class SoccerLiveTeamCard extends LitElement {
     if (!config.entity) {
       throw new Error("Entity required");
     }
+    if (this._config?.entity !== config.entity) this._dialog.close();
     this._config = config;
     applySkin(this, config);
     const scoreSize = ['big', 'huge'].includes(config.score_size) ? config.score_size : 'normal';
     this.setAttribute('data-score', scoreSize);
     this._isLoading = true;
     this._loadingStarted = Date.now();
-    this.showPopup = false;
-    this.activeMatch = null;
     this.myTeam = (config.my_team || '').toLowerCase();
     this.showPreviousMatches = config.show_previous_matches === true;
     this.compact = config.compact === true;
@@ -167,11 +158,7 @@ class SoccerLiveTeamCard extends LitElement {
       this._eventSubscriptions = [];
     }
 
-    if (this._escHandler) {
-      document.removeEventListener('keydown', this._escHandler);
-      this._escHandler = null;
-    }
-    this._removePopupPortal();
+    this._dialog.close();
 
     clearTimeout(this._toastTimer);
     this._toastTimer = null;
@@ -304,7 +291,7 @@ class SoccerLiveTeamCard extends LitElement {
 
     this._animationTimers.push(setTimeout(() => this._showEventToast('soccer_live_goal', eventData), 600));
 
-    const colors = ['#ec4899', '#6366f1', '#06b6d4', '#fbbf24', '#10b981', '#ef4444'];
+    const colors = ['#0f172a', '#0284c7', '#06b6d4', '#fbbf24', '#10b981', '#ef4444'];
     const emojis = ['⚽', '🎉', '✨', '🔥', '⭐'];
     for (let i = 0; i < 36; i++) {
       const c = document.createElement('div');
@@ -357,80 +344,10 @@ class SoccerLiveTeamCard extends LitElement {
   static getConfigElement() { return document.createElement("soccer-live-team-editor"); }
   static getStubConfig() { return { entity: "sensor.soccer_live_next_", show_event_toasts: false }; }
 
-  async showDetails(match) {
-    this.activeMatch = match;
-    this.showPopup = true;
-    const attrs = this.hass?.states?.[this._config.entity]?.attributes;
-    if (attrs?.detail_service && !matchHasDetails(match)) {
-      try { await requestMatchDetails(this.hass, attrs, match); } catch (_) { /* optional enhancement */ }
-      finally { this.requestUpdate(); }
-    }
-  }
-  closePopup() { this.showPopup = false; }
+  _dialog = new MatchDialog(this);
 
-  separateEvents(details) {
-    const goals = [], yellowCards = [], redCards = [];
-
-    details.forEach(event => {
-      const raw = String(event || '');
-
-      if ((raw.includes('Goal') && !raw.includes('Disallowed')) || raw.includes('Penalty - Scored')) {
-        goals.push(this.formatMatchEvent(raw));
-      } else if (raw.includes('Yellow Card')) {
-        yellowCards.push(this.formatMatchEvent(raw));
-      } else if (raw.includes('Red Card')) {
-        redCards.push(this.formatMatchEvent(raw));
-      }
-    });
-
-    return { goals, yellowCards, redCards };
-  }
-
-  formatMatchEvent(event) {
-    const tx = (key) => this._t(key);
-    let text = String(event || '').trim();
-
-    text = text
-      .replace(/^Goal\s*-\s*/i, '')
-      .replace(/^Yellow Card\s*-\s*/i, '')
-      .replace(/^Red Card\s*-\s*/i, '')
-      .replace(/^Penalty - Scored\s*-\s*/i, `${tx('event.penalty')} - `)
-      .replace(/^Header\s*-\s*/i, `${tx('event.header')} - `)
-      .replace(/^Shot\s*-\s*/i, `${tx('event.shot')} - `)
-      .replace(/^Free-kick\s*-\s*/i, `${tx('event.free_kick')} - `)
-      .replace(/^Penalty\s*-\s*/i, `${tx('event.penalty')} - `);
-
-    text = text.replace(/^([^:]+):\s*/, '$1 ');
-
-    const eventTypes = [
-      tx('event.header'),
-      tx('event.shot'),
-      tx('event.penalty'),
-      tx('event.free_kick'),
-    ].map(type => type.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-
-    text = text.replace(
-      new RegExp(`^(${eventTypes.join('|')})\\s*-\\s*(.+)$`, 'i'),
-      (_, eventType, rest) => `${rest} (${eventType.toLowerCase()})`
-    );
-
-    text = text.replace(/\bN\/A\b/g, tx('generic.unknown'));
-
-    return text;
-  }
-
-  _renderStatusBadge(match) {
-    const state = match.state;
-    if (state === 'in') {
-      return html`<span class="status-badge live"><span class="dot"></span>${this._t('status.live')}</span>`;
-    }
-    if (state === 'post') {
-      return html`<span class="status-badge finished">${this._t('status.finished')}</span>`;
-    }
-    // Compact mode shows the kick-off in the centre already, so skip the date
-    // badge here to avoid repeating it (#18).
-    if (this.compact) return '';
-    return html`<span class="status-badge scheduled">${match.date || this._t('status.scheduled')}</span>`;
+  showDetails(match) {
+    this._dialog.open([match], this.hass?.states?.[this._config.entity]?.attributes);
   }
 
   _renderClock(match) {
@@ -488,19 +405,6 @@ class SoccerLiveTeamCard extends LitElement {
           <span class="ts-name">${name}</span>
           <span class="ts-val">${scorer.value}<span class="ts-unit">★</span></span>
         </div>
-      </div>
-    `;
-  }
-
-  _renderForm(formStr) {
-    if (!formStr || formStr === 'N/A') return '';
-    const letters = String(formStr).replace(/[^WLDwld]/g, '').toUpperCase();
-    if (letters.length < 2) return '';
-    const recent = letters.slice(-5).split('');
-    const labelOf = (l) => this._t('form.' + l);
-    return html`
-      <div class="form-pills">
-        ${recent.map(l => html`<div class="form-pill ${l}">${labelOf(l)}</div>`)}
       </div>
     `;
   }
@@ -624,8 +528,8 @@ class SoccerLiveTeamCard extends LitElement {
     const homeRgb = this._hexToRgb(match.home_color);
     const awayRgb = this._hexToRgb(match.away_color);
     const heroBgStyle = (homeRgb || awayRgb) ? `background:
-      radial-gradient(ellipse at 0% 0%, rgba(${homeRgb || '99,102,241'},0.18), transparent 55%),
-      radial-gradient(ellipse at 100% 100%, rgba(${awayRgb || '236,72,153'},0.18), transparent 55%)` : '';
+      radial-gradient(ellipse at 0% 0%, rgba(${homeRgb || 'var(--cl-accent-rgb, 2,132,199)'},0.18), transparent 55%),
+      radial-gradient(ellipse at 100% 100%, rgba(${awayRgb || 'var(--cl-accent-2-rgb, 15,23,42)'},0.18), transparent 55%)` : '';
     const myTeam = this.myTeam || (attributes.team_name || '').toLowerCase();
     const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
     const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
@@ -687,7 +591,7 @@ class SoccerLiveTeamCard extends LitElement {
           showDate: !showScore && !this.compact,
           hideBroadcasts: this._config.hide_broadcasts === true,
         })}
-        ${showScore ? html`
+        ${showScore || (attributes.detail_service && match.event_id) ? html`
           <div class="meta-row details-row">
             <button class="info-btn" @click="${() => this.showDetails(match)}">${this._t('team.details')} ›</button>
           </div>
@@ -738,9 +642,10 @@ class SoccerLiveTeamCard extends LitElement {
         ${prev.map(m => {
           const homeTracked = tracked && teamMatchesName(m.home_team, tracked);
           const awayTracked = tracked && teamMatchesName(m.away_team, tracked);
-          const hs = parseInt(m.home_score), as_ = parseInt(m.away_score);
-          const homeWon = !isNaN(hs) && !isNaN(as_) && hs > as_;
-          const awayWon = !isNaN(hs) && !isNaN(as_) && as_ > hs;
+          const outcome = resolveMatchOutcome(m);
+          const homeWon = outcome.winnerSide === 'home';
+          const awayWon = outcome.winnerSide === 'away';
+          const pens = shootoutText(outcome, this._t('status.pen_short'));
           const trackedWon = (homeTracked && homeWon) || (awayTracked && awayWon);
           const trackedLost = (homeTracked && awayWon) || (awayTracked && homeWon);
           const scoreClass = (homeTracked || awayTracked)
@@ -763,6 +668,7 @@ class SoccerLiveTeamCard extends LitElement {
               </span>
               <span class="prev-score ${scoreClass}">
                 ${scoreText(m.home_score, '-')}-${scoreText(m.away_score, '-')}
+                ${pens ? html`<br><small>${pens}</small>` : ''}
               </span>
               <span class="upcoming-team away-side ${awayTracked ? 'tracked' : ''}">
                 ${this._teamBadge(m.away_abbrev, m.away_color, m.away_team)}
@@ -790,8 +696,8 @@ class SoccerLiveTeamCard extends LitElement {
           const homeTracked = tracked && teamMatchesName(m.home_team, tracked);
           const awayTracked = tracked && teamMatchesName(m.away_team, tracked);
           const isLiveRow = m.state === 'in';
-          const hasH2H = m.head_to_head && m.head_to_head.length > 0;
-          const clickable = hasH2H;
+          const clickable = Boolean(m.head_to_head?.length ||
+            (m.event_id && this.hass.states[this._config.entity]?.attributes?.detail_service));
           const cleanForm = v => (v && v !== 'N/A') ? v : '';
           const oppForm = homeTracked ? cleanForm(m.away_form) : awayTracked ? cleanForm(m.home_form) : '';
           const renderOppDots = (str, side) => {
@@ -809,6 +715,13 @@ class SoccerLiveTeamCard extends LitElement {
           );
           return html`
             <div class="upcoming-row ${clickable ? 'clickable' : ''}"
+                 role=${clickable ? 'button' : nothing} tabindex=${clickable ? 0 : nothing}
+                 @keydown=${e => {
+                   if (clickable && (e.key === 'Enter' || e.key === ' ')) {
+                     e.preventDefault();
+                     this.showDetails(m);
+                   }
+                 }}
                  @click="${clickable ? () => this.showDetails(m) : null}">
               <span class="upcoming-date">
                 ${m.date ? m.date.split(' ')[1] || '' : ''}
@@ -836,15 +749,10 @@ class SoccerLiveTeamCard extends LitElement {
 
   _renderH2H(headToHead, homeTeam) {
     if (!headToHead || headToHead.length === 0) return '';
-    const homeName = (homeTeam || '').toLowerCase();
-    let hw = 0, dr = 0, aw = 0;
-    headToHead.forEach(g => {
-      const hs = parseInt(g.home_score) || 0;
-      const as = parseInt(g.away_score) || 0;
-      if (hs === as) { dr++; return; }
-      const h2hHomeIsOurs = teamMatchesName(g.home_team, homeTeam);
-      if (h2hHomeIsOurs ? hs > as : as > hs) hw++; else aw++;
-    });
+    const records = headToHead.map(g => headToHeadResult(g, homeTeam));
+    const hw = records.filter(r => r.result === 'W').length;
+    const dr = records.filter(r => r.result === 'D').length;
+    const aw = records.filter(r => r.result === 'L').length;
     const total = hw + dr + aw;
     const hPct = total ? Math.round((hw / total) * 100) : 33;
     const dPct = total ? Math.round((dr / total) * 100) : 34;
@@ -862,24 +770,17 @@ class SoccerLiveTeamCard extends LitElement {
           <div class="h2h-bar-seg draw" style="width:${dPct}%"></div>
           <div class="h2h-bar-seg away" style="width:${aPct}%"></div>
         </div>
-        ${headToHead.slice(0, 5).map(g => {
+        ${headToHead.slice(0, 5).map((g, index) => {
           const dateLabel = formatDateOnly(g.date, resolveLang(this.hass, this._config));
-          const homeWon = parseInt(g.home_score) > parseInt(g.away_score);
-          const awayWon = parseInt(g.away_score) > parseInt(g.home_score);
-          // Colour the score from the followed team's perspective (same fuzzy
-          // team match as the summary above).
-          const isOurs = name => teamMatchesName(name, homeTeam);
-          const hs = parseInt(g.home_score, 10), as = parseInt(g.away_score, 10);
-          let outcome = '';
-          if (!Number.isNaN(hs) && !Number.isNaN(as)) {
-            const H = isOurs(g.home_team), A = isOurs(g.away_team);
-            if (H || A) outcome = hs === as ? 'draw' : ((H && hs > as) || (A && as > hs)) ? 'win' : 'loss';
-          }
+          const {outcome, scoreClass} = records[index];
+          const homeWon = outcome.winnerSide === 'home';
+          const awayWon = outcome.winnerSide === 'away';
+          const pens = shootoutText(outcome, this._t('status.pen_short'));
           return html`
             <div class="h2h-row">
               <span class="h2h-date">${dateLabel}</span>
               <span class="h2h-team ${homeWon ? 'winner' : ''}">${g.home_team || ''}</span>
-              <span class="h2h-score ${outcome}">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}</span>
+              <span class="h2h-score ${scoreClass}">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}${pens ? html`<br><small>${pens}</small>` : ''}</span>
               <span class="h2h-team away ${awayWon ? 'winner' : ''}">${g.away_team || ''}</span>
             </div>
           `;
@@ -889,21 +790,6 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   updated(changedProperties) {
-    if (changedProperties.has('showPopup') || changedProperties.has('activeMatch')) {
-      if (this.showPopup) {
-        this._renderPopupPortal();
-        if (!this._escHandler) {
-          this._escHandler = e => { if (e.key === 'Escape') this.showPopup = false; };
-          document.addEventListener('keydown', this._escHandler);
-        }
-      } else {
-        this._removePopupPortal();
-        if (this._escHandler) {
-          document.removeEventListener('keydown', this._escHandler);
-          this._escHandler = null;
-        }
-      }
-    }
     // Subscribe to HA events on first hass (connectedCallback fires before hass is set)
     if (changedProperties.has('hass') && this.hass && !this._eventSubscriptions?.length) {
       this._subscribeToEvents();
@@ -917,346 +803,17 @@ class SoccerLiveTeamCard extends LitElement {
           events.forEach(event => this._handleSoccerLiveEvent(event));
         }
       }
-      if (this.activeMatch && stateObj?.attributes) {
-        const fresh = updatedMatch(stateObj.attributes, this.activeMatch.event_id);
-        if (fresh && fresh !== this.activeMatch) this.activeMatch = fresh;
-      }
+      this._dialog.update(stateObj?.attributes);
       if (stateObj && stateObj.state !== 'unavailable') {
         this._isLoading = false;
-        OfflineCache.set(this._config.entity, stateObj.attributes);
+        OfflineCache.set(this._config.entity, stateObj.attributes, this._config);
       }
     }
-  }
-
-  _copyPopupThemeVars(target) {
-    const styles = getComputedStyle(this);
-    [
-      '--cl-bg',
-      '--cl-text',
-      '--cl-text-2',
-      '--cl-divider',
-      '--cl-accent',
-      '--cl-accent-2',
-    ].forEach(name => {
-      const value = styles.getPropertyValue(name);
-      if (value) target.style.setProperty(name, value);
-    });
-  }
-
-  _renderPopupPortal() {
-    if (!this.activeMatch) return;
-    if (!this._popupPortal) {
-      this._popupPortal = document.createElement('dialog');
-      this._popupPortal.className = 'soccer-live-popup-portal';
-      this._popupCancelHandler = event => {
-        event.preventDefault();
-        this.showPopup = false;
-      };
-      this._popupClickHandler = event => {
-        if (event.target === this._popupPortal) this.showPopup = false;
-      };
-      this._popupPortal.addEventListener('cancel', this._popupCancelHandler);
-      this._popupPortal.addEventListener('click', this._popupClickHandler);
-      document.body.appendChild(this._popupPortal);
-    }
-    this._copyPopupThemeVars(this._popupPortal);
-    render(html`${this._renderPopupPortalStyles()}${renderPopupSectionStyles('popup', 8)}${this._renderPopup()}`, this._popupPortal);
-    if (!this._popupPortal.open) {
-      try {
-        this._popupPortal.showModal();
-      } catch (err) {
-        this._popupPortal.setAttribute('open', '');
-      }
-    }
-  }
-
-  _removePopupPortal() {
-    if (!this._popupPortal) return;
-    if (this._popupPortal.open) {
-      this._popupPortal.close();
-    }
-    if (this._popupCancelHandler) {
-      this._popupPortal.removeEventListener('cancel', this._popupCancelHandler);
-      this._popupCancelHandler = null;
-    }
-    if (this._popupClickHandler) {
-      this._popupPortal.removeEventListener('click', this._popupClickHandler);
-      this._popupClickHandler = null;
-    }
-    render(html``, this._popupPortal);
-    this._popupPortal.remove();
-    this._popupPortal = null;
-  }
-
-  _renderPopup() {
-    const m = this.activeMatch;
-    const isPre  = m.state === 'pre';
-    const isLive = m.state === 'in';
-    const isFt   = m.state === 'post';
-    const clock = isLive
-      ? ((m.clock && m.clock !== 'N/A') ? m.clock : translateMatchStatus(m.status, key => this._t(key)) || this._t('status.live'))
-      : isFt
-        ? this._t('status.full_time')
-        : isPre
-          ? (formatMatchDate(m.date, resolveLang(this.hass, this._config)) || m.date || '')
-          : '';
-    return html`
-      <div
-        class="popup-overlay"
-        @click="${e => { if (e.target === e.currentTarget) this.showPopup = false; }}"
-      >
-        <div class="popup-box" @click="${e => e.stopPropagation()}">
-          <h3 class="popup-title">${this._t('popup.match_details')}</h3>
-          <div class="popup-score-row">
-            <div class="popup-team-col">
-              <img class="popup-logo" src="${m.home_logo}" alt="" @error="${e => e.target.style.display='none'}">
-              <div class="popup-team-name">${m.home_team}</div>
-            </div>
-            <div class="popup-score-center">
-              <div class="popup-score">${scoreText(m.home_score, '-')}<span class="popup-score-sep"> - </span>${scoreText(m.away_score, '-')}</div>
-              ${clock ? html`<div class="popup-clock">${clock}</div>` : ''}
-            </div>
-            <div class="popup-team-col">
-              <img class="popup-logo" src="${m.away_logo}" alt="" @error="${e => e.target.style.display='none'}">
-              <div class="popup-team-name">${m.away_team}</div>
-            </div>
-          </div>
-          ${(this._hasStats(m.home_statistics) || this._hasStats(m.away_statistics)) ? html`
-          <div class="popup-stats-grid">
-            ${this._renderPopupStatBox(m.home_team, m.home_statistics)}
-            ${this._renderPopupStatBox(m.away_team, m.away_statistics)}
-          </div>` : ''}
-          ${this._renderPopupEventGroups(m)}
-          ${this._renderPopupLineup(m)}
-          ${this._renderPopupTimeline(m)}
-          ${this._renderPopupH2H(m)}
-          <button class="popup-close-btn" @click="${() => this.showPopup = false}">${this._t('generic.close')}</button>
-        </div>
-      </div>
-    `;
-  }
-
-  _renderPopupPortalStyles() {
-    return html`
-      <style>
-        ${pitchStyles.cssText}
-        .soccer-live-popup-portal {
-          border: 0;
-          padding: 0;
-          margin: auto;
-          max-width: none;
-          max-height: none;
-          width: 100vw;
-          height: 100vh;
-          background: transparent;
-          color: inherit;
-          overflow: hidden;
-        }
-        .soccer-live-popup-portal::backdrop {
-          background: rgba(0,0,0,0.72);
-          backdrop-filter: blur(8px);
-        }
-        .popup-overlay {
-          position: fixed;
-          inset: 0;
-          pointer-events: auto;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          overflow: auto;
-          padding: 16px;
-          box-sizing: border-box;
-          font-family: var(--primary-font-family, sans-serif);
-        }
-        .popup-box {
-          background: var(--cl-bg, #1a1f2e);
-          border: 1px solid var(--cl-divider, rgba(255,255,255,0.08));
-          border-radius: 20px;
-          box-shadow: 0 24px 64px rgba(0,0,0,0.6);
-          color: var(--cl-text, #f8fafc);
-          max-height: 85vh;
-          max-width: 560px;
-          width: 100%;
-          overflow-y: auto;
-          padding: 24px;
-          margin: auto;
-          box-sizing: border-box;
-        }
-        .popup-title {
-          margin: 0 0 20px;
-          font-size: 22px;
-          font-weight: 800;
-          letter-spacing: -0.02em;
-          background: linear-gradient(135deg, var(--cl-accent, #6366f1), var(--cl-accent-2, #ec4899));
-          -webkit-background-clip: text;
-          background-clip: text;
-          -webkit-text-fill-color: transparent;
-        }
-        .popup-score-row { display: flex; justify-content: center; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
-        .popup-team-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-        .popup-team-name { font-size: 12px; font-weight: 700; text-align: center; color: var(--cl-text, #f8fafc); line-height: 1.25; word-break: break-word; }
-        .popup-logo { width: 72px; height: 72px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4)); }
-        .popup-score-center { flex: 0 0 auto; text-align: center; padding-top: 14px; }
-        .popup-score { font-size: 42px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
-        .popup-score-sep { opacity: 0.4; }
-        .popup-clock { font-size: 12px; color: var(--cl-text-2, #94a3b8); margin-top: 8px; font-weight: 600; }
-        .popup-stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
-        .popup-stat-box { background: var(--cl-card-2, rgba(127,127,127,0.08)); padding: 14px; border-radius: 14px; }
-        .popup-stat-team { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--cl-text-2, #94a3b8); font-weight: 700; margin-bottom: 6px; }
-        .popup-stat-row { font-size: 13px; margin-bottom: 2px; }
-        .popup-stat-row span { color: var(--cl-text-2, #94a3b8); }
-        .popup-event-group { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
-        .popup-event-group.goal { background: rgba(99,102,241,0.1); border-color: #6366f1; }
-        .popup-event-group.yellow { background: rgba(245,158,11,0.1); border-color: #f59e0b; }
-        .popup-event-group.red { background: rgba(239,68,68,0.1); border-color: #ef4444; }
-        .popup-event-title { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
-        .popup-event-group.goal .popup-event-title { color: #6366f1; }
-        .popup-event-group.yellow .popup-event-title { color: #d97706; }
-        .popup-event-group.red .popup-event-title { color: #ef4444; }
-        .popup-event-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--cl-text, #cbd5e1); }
-        .popup-event-list li { margin: 4px 0; }
-        .popup-section { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
-        .popup-section-h2h { background: rgba(99,102,241,0.08); border-color: var(--cl-accent, #6366f1); }
-        .popup-section-title { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
-        .popup-section-title.h2h { color: var(--cl-accent, #6366f1); }
-        .popup-h2h-summary { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--cl-text-2, #cbd5e1); }
-        .popup-h2h-num { color: var(--cl-text, #fff); font-size: 18px; font-weight: 800; }
-        .popup-h2h-draw { color: var(--cl-text-2, #94a3b8); }
-        .popup-h2h-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
-        .popup-h2h-seg.home { background: var(--cl-accent, #6366f1); border-radius: 3px 0 0 3px; }
-        .popup-h2h-seg.draw { background: var(--cl-text-2, #94a3b8); }
-        .popup-h2h-seg.away { background: var(--cl-accent-2, #ec4899); border-radius: 0 3px 3px 0; }
-        .popup-h2h-list { margin: 0; padding: 0; list-style: none; }
-        .popup-h2h-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); font-size: 12px; }
-        .popup-h2h-team { color: var(--cl-text-2, #94a3b8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-        .popup-h2h-team.away { text-align: left; }
-        .popup-h2h-team.winner { color: var(--cl-text, #fff); font-weight: 800; }
-        .popup-h2h-score { font-weight: 700; color: var(--cl-text, #cbd5e1); white-space: nowrap; text-align: center; }
-        .popup-h2h-date { text-align: center; padding: 2px 0; font-size: 10px; color: var(--cl-text-2, #64748b); border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); list-style: none; }
-        .popup-close-btn {
-          background: linear-gradient(135deg, var(--cl-accent, #6366f1), var(--cl-accent-2, #ec4899));
-          color: white;
-          padding: 12px 20px;
-          border: none;
-          border-radius: 12px;
-          cursor: pointer;
-          margin-top: 20px;
-          font-weight: 800;
-          width: 100%;
-          font-size: 14px;
-        }
-        @media (max-width: 600px) {
-          .popup-box { padding: 16px; }
-          .popup-logo { width: 52px; height: 52px; }
-          .popup-score { font-size: 32px; }
-          .popup-score-center { padding-top: 10px; }
-          .popup-stats-grid { grid-template-columns: 1fr; }
-        }
-      </style>
-    `;
-  }
-
-  _hasStats(stats) {
-    return !!stats && Object.keys(stats).length > 0;
-  }
-
-  _renderPopupStatBox(teamName, stats) {
-    const s = stats || {};
-    if (!this._hasStats(s)) return html`<div class="popup-stat-box"><div class="popup-stat-team">${teamName}</div></div>`;
-    return html`
-      <div class="popup-stat-box">
-        <div class="popup-stat-team">${teamName}</div>
-        <div class="popup-stat-row"><span>${this._t('team.possession')}:</span> <strong>${s.possessionPct ?? '—'}</strong></div>
-        <div class="popup-stat-row"><span>${this._t('team.shots')}:</span> <strong>${s.totalShots ?? '—'}</strong></div>
-        <div class="popup-stat-row"><span>${this._t('team.on_target')}:</span> <strong>${s.shotsOnTarget ?? '—'}</strong></div>
-        <div class="popup-stat-row"><span>${this._t('team.fouls')}:</span> <strong>${s.foulsCommitted ?? '—'}</strong></div>
-      </div>
-    `;
-  }
-
-  _renderPopupEventGroups(m) {
-    const { goals, yellowCards, redCards } = this.separateEvents(m.match_details || []);
-    if (!goals.length && !yellowCards.length && !redCards.length) return '';
-    const group = (title, items, cls) => items.length ? html`
-      <div class="popup-event-group ${cls}">
-        <h5 class="popup-event-title">${title}</h5>
-        <ul class="popup-event-list">${items.map(i => html`<li>${i}</li>`)}</ul>
-      </div>` : '';
-    return html`
-      ${group(this._t('event.goal'), goals, 'goal')}
-      ${group(this._t('event.yellow_card'), yellowCards, 'yellow')}
-      ${group(this._t('event.red_card'), redCards, 'red')}
-    `;
-  }
-
-  _renderPopupLineup(m) {
-    return renderPopupLineup(m, {
-      translate: (key, vars) => this._t(key, vars),
-      prefix: 'popup',
-      startersOnly: true,
-    });
-  }
-
-  _renderPopupTimeline(m) {
-    return renderPopupTimeline(m, {
-      translate: (key, vars) => this._t(key, vars),
-      prefix: 'popup',
-    });
-  }
-
-  _renderPopupH2H(m) {
-    const h2h = m.head_to_head || [];
-    if (!h2h.length) return '';
-    const homeName = (m.home_team || '').toLowerCase();
-    let hw = 0, dr = 0, aw = 0;
-    h2h.forEach(g => {
-      const hs = parseInt(g.home_score) || 0, as = parseInt(g.away_score) || 0;
-      if (hs === as) { dr++; return; }
-      const ours = teamMatchesName(g.home_team, m.home_team);
-      if (ours ? hs > as : as > hs) hw++; else aw++;
-    });
-    const tot = hw + dr + aw;
-    const hPct = tot ? Math.round(hw / tot * 100) : 33;
-    const dPct = tot ? Math.round(dr / tot * 100) : 34;
-    const aPct = 100 - hPct - dPct;
-    const lang = resolveLang(this.hass, this._config);
-    return html`
-      <div class="popup-section popup-section-h2h">
-        <h5 class="popup-section-title h2h">${this._t('popup.h2h')} (${h2h.length})</h5>
-        <div class="popup-h2h-summary">
-          <span><strong class="popup-h2h-num">${hw}</strong> ${m.home_team || ''}</span>
-          <span class="popup-h2h-draw">${dr} ${this._t('match.draw') || 'D'}</span>
-          <span>${m.away_team || ''} <strong class="popup-h2h-num">${aw}</strong></span>
-        </div>
-        <div class="popup-h2h-bar">
-          <div class="popup-h2h-seg home" style="width:${hPct}%"></div>
-          <div class="popup-h2h-seg draw" style="width:${dPct}%"></div>
-          <div class="popup-h2h-seg away" style="width:${aPct}%"></div>
-        </div>
-        <ul class="popup-h2h-list">
-          ${h2h.slice(0, 8).map(g => {
-            const hs = parseInt(g.home_score) || 0, as = parseInt(g.away_score) || 0;
-            const parsedDate = parseMatchDate(g.date);
-            const dt = parsedDate ? parsedDate.toLocaleDateString(lang) : '';
-            return html`
-              <li class="popup-h2h-row">
-                <span class="popup-h2h-team ${hs > as ? 'winner' : ''}">${g.home_team}</span>
-                <span class="popup-h2h-score">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}</span>
-                <span class="popup-h2h-team away ${as > hs ? 'winner' : ''}">${g.away_team}</span>
-              </li>
-              <li class="popup-h2h-date">${dt}</li>`;
-          })}
-        </ul>
-      </div>`;
   }
 
   static get styles() {
-    return [skinStyles, soccerHeaderStyles, matchMetaStyles, spinnerStyles, weatherBadgeStyles, prematchStyles, css`
+    return [skinStyles, soccerHeaderStyles, matchMetaStyles, spinnerStyles, weatherBadgeStyles, css`
       :host {
-        --cl-accent: #0284c7;
-        --cl-accent-2: #0f172a;
-        --cl-live: #ef4444;
-        --cl-live-glow: rgba(239,68,68,0.4);
         --cl-green: #10b981;
         --cl-gold: #f59e0b;
         --cl-gold-text: #f59e0b;
@@ -1303,41 +860,6 @@ class SoccerLiveTeamCard extends LitElement {
       /* Team-card top-bar needs z-index due to hero-bg overlay */
       .top-bar { position: relative; z-index: 2; }
 
-      .status-badge {
-        flex-shrink: 0;
-        padding: 5px 11px;
-        border-radius: 999px;
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .status-badge.live {
-        background: linear-gradient(135deg, var(--cl-live), #f97316);
-        color: white;
-        box-shadow: 0 4px 16px var(--cl-live-glow);
-        animation: badge-pulse 2s ease-in-out infinite;
-      }
-      .status-badge.live .dot {
-        width: 6px; height: 6px; border-radius: 50%; background: white;
-        animation: pulse-dot 1.2s ease-in-out infinite;
-      }
-      .status-badge.finished {
-        background: linear-gradient(135deg, var(--cl-green), #059669);
-        color: white;
-      }
-      .status-badge.scheduled {
-        background: var(--cl-card-2);
-        border: 1px solid var(--cl-glass-border);
-        color: var(--cl-text);
-      }
-      @keyframes badge-pulse {
-        0%, 100% { box-shadow: 0 4px 16px var(--cl-live-glow); }
-        50% { box-shadow: 0 4px 24px var(--cl-live-glow), 0 0 32px var(--cl-live-glow); }
-      }
       @keyframes pulse-dot {
         0%, 100% { opacity: 1; transform: scale(1); }
         50% { opacity: 0.3; transform: scale(0.7); }
@@ -1404,13 +926,6 @@ class SoccerLiveTeamCard extends LitElement {
         letter-spacing: -0.01em;
         color: var(--cl-text);
       }
-      .form-pills {
-        display: flex; gap: 3px;
-        padding: 3px 7px;
-        background: var(--cl-card-2);
-        border: 1px solid var(--cl-glass-border);
-        border-radius: 999px;
-      }
       .record {
         display: flex; gap: 4px;
         font-size: 9px;
@@ -1476,24 +991,11 @@ class SoccerLiveTeamCard extends LitElement {
         font-size: 9px;
         opacity: 0.85;
       }
-      .form-pill {
-        width: 14px; height: 14px;
-        border-radius: 4px;
-        font-size: 8px;
-        font-weight: 800;
-        color: white;
-        display: flex; align-items: center; justify-content: center;
-      }
-      .form-pill.W { background: linear-gradient(135deg, #10b981, #059669); }
-      .form-pill.L { background: linear-gradient(135deg, #ef4444, #dc2626); }
-      .form-pill.D { background: linear-gradient(135deg, #f59e0b, #d97706); }
-
       .score-center {
         display: flex; flex-direction: column;
         align-items: center; gap: 8px;
         padding: 0 4px;
       }
-      /* .pred / .odds / .inj styles come from prematchStyles (shared-prematch.js) */
       .score-numbers {
         font-size: 48px;
         font-weight: 900;
@@ -1616,7 +1118,7 @@ class SoccerLiveTeamCard extends LitElement {
       }
       .info-btn:hover {
         transform: translateY(-1px) scale(1.04);
-        box-shadow: 0 8px 20px rgba(99,102,241,0.6);
+        box-shadow: 0 8px 20px rgba(var(--cl-accent-rgb, 2,132,199),0.6);
       }
 
       /* Toast */
@@ -1725,7 +1227,7 @@ class SoccerLiveTeamCard extends LitElement {
          not an accent text colour. */
       .upcoming-team.tracked .abbrev-badge {
         font-weight: 800;
-        box-shadow: inset 0 -2px 0 var(--cl-accent-visible, var(--cl-accent, #6366f1));
+        box-shadow: inset 0 -2px 0 var(--cl-accent-visible, var(--cl-accent, #0284c7));
       }
       .upcoming-row.clickable { cursor: pointer; }
       .upcoming-row.clickable:hover { background: var(--cl-card-2); border-radius: 8px; }
@@ -1802,7 +1304,7 @@ class SoccerLiveTeamCard extends LitElement {
       .abbrev-badge::before {
         content: '';
         width: 7px; height: 7px; border-radius: 2px;
-        background: var(--team-c, var(--cl-accent, #6366f1));
+        background: var(--team-c, var(--cl-accent, #0284c7));
         flex-shrink: 0;
       }
       /* Keep long names (e.g. manual sensors that put a full name in the abbrev)

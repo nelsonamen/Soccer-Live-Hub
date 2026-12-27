@@ -15,7 +15,7 @@ from homeassistant.loader import async_get_integration
 
 from .api import Client, Unavailable
 from .const import DETAIL, DOMAIN
-from .engine import Engine
+from .engine import Engine, summary_target
 from .parsers import details
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,25 +46,23 @@ class Coordinator(DataUpdateCoordinator):
 
     async def get_details(self, call):
         event = call.data["match_id"]
-        for attrs in self.data.values():
-            for field in ("matches", "previous_matches"):
-                for item in attrs.get(field, []):
-                    if item["event_id"] == event:
-                        try:
-                            result = await self.engine.client.summary(
-                                item.get("league_slug") or "all",
-                                event,
-                                21600 if item["state"] == "post" else 25,
-                            )
-                        except Unavailable as exc:
-                            raise HomeAssistantError(
-                                translation_domain=DOMAIN,
-                                translation_key="cannot_connect",
-                            ) from exc
-                        return {"match": details(result)}
-        raise HomeAssistantError(
-            translation_domain=DOMAIN, translation_key="unknown_match"
-        )
+        item = summary_target(self.data, event)
+        if not item:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="unknown_match"
+            )
+        try:
+            result = await self.engine.client.summary(
+                item.get("league_slug") or "all",
+                event,
+                21600 if item["state"] == "post" else 25,
+                phase=item["state"],
+            )
+        except Unavailable as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="cannot_connect"
+            ) from exc
+        return {"match": details(result)}
 
 
 async def setup(hass, entry):

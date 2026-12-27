@@ -819,7 +819,7 @@ class SoccerLiveStandingsCard extends LitElement {
       .top-bar-cup {
         padding: 28px 22px 22px;
         background:
-          radial-gradient(circle at 20% 20%, rgba(99,102,241,0.30), transparent 55%),
+          radial-gradient(circle at 20% 20%, rgba(var(--cl-accent-rgb, 2,132,199),0.30), transparent 55%),
           radial-gradient(circle at 80% 60%, rgba(var(--cl-accent-2-rgb),0.20), transparent 50%),
           linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0));
       }
@@ -844,7 +844,7 @@ class SoccerLiveStandingsCard extends LitElement {
       .top-bar.accent-world_cup {
         background:
           radial-gradient(circle at 20% 20%, rgba(251,191,36,0.22), transparent 55%),
-          radial-gradient(circle at 80% 60%, rgba(99,102,241,0.18), transparent 55%),
+          radial-gradient(circle at 80% 60%, rgba(var(--cl-accent-rgb, 2,132,199),0.18), transparent 55%),
           linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0));
       }
       .top-bar.accent-uefa_euro {
@@ -942,7 +942,7 @@ class SoccerLiveStandingsCard extends LitElement {
         margin: 0 14px 4px;
         padding: 10px 14px;
         background: rgba(var(--cl-accent-rgb),0.08);
-        border: 1px solid rgba(99,102,241,0.18);
+        border: 1px solid rgba(var(--cl-accent-rgb, 2,132,199),0.18);
         border-radius: 10px;
         font-size: 12px;
         font-weight: 600;
@@ -1085,7 +1085,7 @@ class SoccerLiveStandingsCard extends LitElement {
         letter-spacing: 0.12em;
         text-transform: uppercase;
         color: var(--cl-text);
-        background: linear-gradient(135deg, rgba(var(--cl-accent-rgb),0.12), rgba(236,72,153,0.06));
+        background: linear-gradient(135deg, rgba(var(--cl-accent-rgb),0.12), rgba(var(--cl-accent-2-rgb, 15,23,42),0.06));
         border-bottom: 1px solid var(--cl-divider);
         display: flex;
         align-items: center;

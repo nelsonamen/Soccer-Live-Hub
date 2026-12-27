@@ -21,11 +21,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
         if not coordinator.last_update_success:
             return
         keys = set(coordinator.data)
-        if not coordinator.engine.degraded:
-            for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
-                if entity.unique_id not in keys:
-                    registry.async_remove(entity.entity_id)
-                    known.discard(entity.unique_id)
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if entity.unique_id not in keys and coordinator.engine.can_remove(
+                entity.unique_id
+            ):
+                registry.async_remove(entity.entity_id)
+                known.discard(entity.unique_id)
         if added := keys - known:
             known.update(added)
             async_add_entities(HubSensor(coordinator, key) for key in sorted(added))

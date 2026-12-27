@@ -351,10 +351,13 @@ export function blendHassSources(hass, config) {
     const onlyLeague = m => m.league_slug === config.league_slug;
     const previous = (attributes.previous_matches || []).filter(onlyLeague);
     const upcoming = (attributes.matches || []).filter(m => onlyLeague(m) && m.state !== 'post');
+    const edition = attributes.competitions?.find(c => c.slug === config.league_slug)?.season_year
+      ?? upcoming[0]?.season_year ?? previous[0]?.season_year;
     attributes = {
       ...attributes, matches: upcoming.length ? upcoming : previous.slice(0, 1),
       previous_matches: previous, upcoming_matches: upcoming.slice(1),
       next_match: upcoming[0] || null, competition_code: config.league_slug,
+      league_slug: config.league_slug, season_year: edition, season_id: edition,
     };
   }
   if (secondaryIds.length && primary) {

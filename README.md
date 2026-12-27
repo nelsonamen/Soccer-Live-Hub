@@ -35,7 +35,7 @@ A Home Assistant integration and dashboard card for football. One installation i
 | **Mini Standings** | Compact table focused on your team and direct rivals. |
 | **Last Match** | Final score, goal scorers, head-to-head, and match recap. |
 | **Team Form** | Form guide chart and win/draw/loss statistics. |
-| **Bracket / Cups** | Tournament bracket tree or round-by-round knockout list for cups and finals. |
+| **Bracket / Cups** | Round-by-round knockout list for cups and finals. |
 
 ---
 
@@ -73,6 +73,16 @@ To roll back, unload the new integration and restore the old plugin, resource an
 No API key or separate data integration is required. ESPN schedules include
 past and upcoming matches. Standings and calendars are shared by competition.
 Details are loaded on demand, with automatic updates for tracked live games.
+Open **Match details** on the next or last match to see available statistics,
+lineups, events, recent results, player leaders and head-to-head meetings.
+Pre-match statistics describe the season. A match may have only partial coverage.
+The knockout module always uses the round-by-round list. Existing tree settings
+are ignored and can be removed from YAML.
+Select **Soccer Live Hub** in the dashboard card picker to access this module.
+Tap a confirmed fixture in **Bracket** or **Schedule** to open its details,
+including fixtures without a tracked team. For two-legged ties, switch legs
+inside the dialog. Only the selected match is requested.
+
 Typical polling ranges from 25 seconds during play to three hours when idle.
 ESPN endpoints can change. Coverage of national cups, lineups, events and
 weather varies. Missing details are not filled from other providers.

@@ -5,6 +5,19 @@
  */
 const STAT_KEY_MAP = {
   possessionPct:    'team.possession',
+  goalDifference:   'stat.goal_difference',
+  goalsConceded:    'stat.goals_conceded',
+  shotPct:          'stat.shot_pct',
+  passPct:          'stat.pass_pct',
+  crossPct:         'stat.cross_pct',
+  longballPct:      'stat.longball_pct',
+  tacklePct:        'stat.tackle_pct',
+  totalCrosses:     'stat.crosses',
+  totalLongBalls:   'stat.long_balls',
+  effectiveTackles: 'stat.effective_tackles',
+  effectiveClearance: 'stat.effective_clearance',
+  defensiveInterventions: 'stat.defensive_interventions',
+  penaltyKickShots: 'stat.penalty_shots',
   totalShots:       'team.shots',
   shotsOnTarget:    'team.on_target',
   foulsCommitted:   'team.fouls',
@@ -55,6 +68,9 @@ const NORMALIZED_STAT_KEYS = Object.fromEntries(
 );
 
 Object.assign(NORMALIZED_STAT_KEYS, {
+  totaltackles: 'tacklesTotal',
+  totalclearance: 'clearances',
+  penaltykickgoals: 'penaltyGoals',
   ballpossesion: 'possessionPct',
   touchesoppbox: 'touchesInOppositionBox',
   touchesoppositionbox: 'touchesInOppositionBox',
@@ -110,27 +126,26 @@ export const canonicalStatKey = key => {
 };
 
 export const matchStatRows = (homeStats, awayStats = {}) => {
-  if (!homeStats || typeof homeStats !== 'object') return [];
-  const awayByCanonical = new Map();
-  if (awayStats && typeof awayStats === 'object') {
-    for (const [key, value] of Object.entries(awayStats)) {
-      const canonical = canonicalStatKey(key);
-      if (!awayByCanonical.has(canonical)) awayByCanonical.set(canonical, value);
+  const rows = new Map();
+  for (const [side, stats] of [['home', homeStats], ['away', awayStats]]) {
+    if (!stats || typeof stats !== 'object') continue;
+    for (const [name, value] of Object.entries(stats)) {
+      if (value == null || value === '') continue;
+      const key = canonicalStatKey(name);
+      if (!key || key === 'Unknown' || key === 'appearances') continue;
+      if (!rows.has(key)) rows.set(key, {key, home:'—', away:'—'});
+      const row = rows.get(key);
+      if (row[side] !== '—') continue;
+      const number = Number(value);
+      if (key.endsWith('Pct') && Number.isFinite(number)) {
+        const pct = key !== 'possessionPct' && number <= 1 ? number * 100 : number;
+        row[side] = Math.round(pct * 10) / 10 + '%';
+      } else {
+        row[side] = value;
+      }
     }
   }
-  const seen = new Set();
-  const rows = [];
-  for (const [key, home] of Object.entries(homeStats)) {
-    const canonical = canonicalStatKey(key);
-    if (canonical === 'Unknown' || canonical === 'appearances' || seen.has(canonical)) continue;
-    seen.add(canonical);
-    rows.push({
-      key: canonical,
-      home,
-      away: awayByCanonical.has(canonical) ? awayByCanonical.get(canonical) : '—',
-    });
-  }
-  return rows;
+  return [...rows.values()];
 };
 
 export const translateStatKey = (key, t) => {

@@ -93,6 +93,8 @@ async def discover(client, team, catalog, ttl):
             if slug:
                 leagues[slug] = league
     # The initial competition is useful even before fixtures have been drawn.
-    if origin and (not leagues or not past["events"]):
-        leagues[origin] = catalog.get(origin, {"slug": origin, "name": origin})
+    if origin:
+        leagues.setdefault(
+            origin, catalog.get(origin, {"slug": origin, "name": origin})
+        )
     return leagues, matches

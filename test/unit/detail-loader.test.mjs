@@ -1,6 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchHasDetails, requestMatchDetails, updatedMatch } from '../../src/cards/shared-detail-loader.js';
+import { matchHasDetails, requestMatchDetails, updatedMatch, PopupDetails } from '../../src/cards/shared-detail-loader.js';
+
+test('dialog keeps only its own response and discards late replies from other matches or phases', async () => {
+  const popup = new PopupDetails();
+  const pending = [];
+  const hass = {callWS: () => new Promise(resolve => pending.push(resolve))};
+  const attrs = {detail_service: 'soccer_live_hub.get_match_details', hub_domain: 'soccer_live_hub'};
+  const match = Object.freeze({event_id:'41', state:'pre', league_slug:'por.1'});
+  let updates = 0;
+  const read = m => popup.read(hass, attrs, m, () => { updates++; });
+  assert.equal(read(match).detail_status, 'loading');
+  read({...match});
+  assert.equal(pending.length, 1);
+  const current = {...match, event_id:'42'};
+  read(current);
+  pending[1]({response: {match: {venue: 'New'}}});
+  pending[0]({response: {match: {venue: 'Late'}}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(updates, 1);
+  assert.equal(read(current).venue, 'New');
+  assert.equal(current.venue, undefined);
+  assert.equal(read({...current, state:'post'}).venue, undefined);
+  popup.clear();
+  pending[2]({response: {match: {venue: 'Closed'}}});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(updates, 1);
+});
 
 test('matchHasDetails remains false for a standalone base fixture', () => {
   assert.equal(matchHasDetails({ event_id: '1', key_events: [], home_statistics: {} }), false);
@@ -53,4 +79,6 @@ test('requestMatchDetails consumes Soccer Live response data immediately', async
 test('updatedMatch finds refreshed data without provider assumptions', () => {
   const fresh = { event_id: '2', detail_loaded: true };
   assert.equal(updatedMatch({ matches: [{ event_id: '1' }, fresh] }, 2), fresh);
+  assert.equal(updatedMatch({ upcoming_matches: [fresh] }, 2), fresh);
+  assert.equal(updatedMatch({ previous_matches: [fresh] }, 3), null);
 });

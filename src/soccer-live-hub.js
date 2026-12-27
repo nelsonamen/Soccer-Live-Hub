@@ -58,7 +58,7 @@ const CARD_REGISTRY = [
   { value: 'mini-standings',    element: 'soccer-live-mini-standings',    editor: 'soccer-live-mini-standings-editor',    label: 'Mini Classificação',     description: 'Classificação compacta por grupos ou tabela resumida' },
   { value: 'last-match',        element: 'soccer-live-last-match',        editor: 'soccer-live-last-match-editor',        label: 'Último Jogo',            description: 'Resultado e marcadores do último jogo terminado' },
   { value: 'team-form',         element: 'soccer-live-team-form',         editor: 'soccer-live-team-form-editor',         label: 'Forma da Equipa',        description: 'Tendência de forma, histórico V/E/D e golos' },
-  { value: 'bracket',           element: 'soccer-live-bracket',           editor: 'soccer-live-bracket-editor',           label: 'Eliminatórias / Taça',   description: 'Quadro da fase a eliminar ou árvore do torneio' },
+  { value: 'bracket',           element: 'soccer-live-bracket',           editor: 'soccer-live-bracket-editor',           label: 'Eliminatórias / Taça',   description: 'Eliminatórias por ronda' },
 ];
 
 const CARD_TYPE_ALIASES = {};
@@ -118,6 +118,22 @@ function getModuleCategory(mod, hass, config = {}) {
   return 'Geral';
 }
 
+// HA may replace the preview on any config change. The connected editor owns
+// the selection, independently of dashboard navigation and persistent YAML.
+const activeEditors = new Set();
+function previewContext(node) {
+  let preview = node.preview === true;
+  for (let el = node; el; el = el.parentElement || el.getRootNode()?.host) {
+    if (el.localName === 'hui-dialog-edit-card') return el;
+    if (el.localName === 'hui-card-preview' || el.classList?.contains('element-preview')) preview = true;
+  }
+  return preview || activeEditors.has(node) ? document : null;
+}
+
+function previewKey(config) {
+  return config?.card_id || config?.title || 'hub';
+}
+
 class SoccerLiveCardEditor extends LitElement {
   static get properties() {
     return {
@@ -136,8 +152,19 @@ class SoccerLiveCardEditor extends LitElement {
     this._subEditorIndex = null;
   }
 
+  connectedCallback() {
+    super.connectedCallback();
+    activeEditors.add(this);
+    this._notifyPreview();
+  }
+
+  disconnectedCallback() {
+    activeEditors.delete(this);
+    super.disconnectedCallback();
+  }
+
   setConfig(config) {
-    const isFirstLoad = !this._config || Object.keys(this._config).length === 0;
+    const selectedId = this._config.modules?.[this._selectedModuleIndex]?.id;
     this._config = { ...(config || {}) };
     if (!Array.isArray(this._config.modules)) {
       this._config.modules = [];
@@ -151,37 +178,23 @@ class SoccerLiveCardEditor extends LitElement {
       return mod;
     });
 
-    if (isFirstLoad && this._config.modules.length > 0) {
-      const initMod = this._config.modules[this._selectedModuleIndex || 0];
-      if (initMod) {
-        const team = initMod.team || this._config.team || 'Geral';
-        const cat = getModuleCategory(initMod, this.hass, this._config);
-        // Use window event instead of config dispatch — does NOT pollute saved YAML
-        setTimeout(() => {
-          this._firePreviewEvent(initMod.id, team, cat);
-        }, 50);
-      }
-    }
-
+    const index = this._config.modules.findIndex(mod => mod?.id === selectedId);
+    this._selectedModuleIndex = Math.max(0, index);
+    this._notifyPreview();
     this.requestUpdate();
   }
 
-  _firePreviewEvent(moduleId, team, category) {
-    const cardId = String(this._config?.card_id || this._config?.title || 'hub')
-      .toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    window.dispatchEvent(new CustomEvent('soccer-live-hub-preview', {
-      detail: { cardId, moduleId, team, category }
-    }));
+  _notifyPreview() {
+    const mod = this._config.modules?.[this._selectedModuleIndex];
+    if (this.isConnected && mod) {
+      this._firePreviewEvent(mod.id, mod.team || this._config.team, getModuleCategory(mod, this.hass, this._config));
+    }
+  }
 
-    try {
-      const root = this.getRootNode ? this.getRootNode() : null;
-      const host = root?.host || document;
-      const previewCard = host.querySelector?.('soccer-live-hub, soccer-live-card') ||
-        document.querySelector('hui-card-preview soccer-live-hub, hui-card-preview soccer-live-card, .element-preview soccer-live-hub, .element-preview soccer-live-card');
-      if (previewCard && typeof previewCard._setPreviewModule === 'function') {
-        previewCard._setPreviewModule(moduleId, team, category);
-      }
-    } catch (_) {}
+  _firePreviewEvent(moduleId, team, category) {
+    window.dispatchEvent(new CustomEvent('soccer-live-hub-preview', {
+      detail: { editor: this, cardId: previewKey(this._config), moduleId, team, category }
+    }));
   }
 
   _t(key, vars) {
@@ -195,11 +208,14 @@ class SoccerLiveCardEditor extends LitElement {
     delete nextConfig._previewModuleId;
     delete nextConfig._previewTeam;
     delete nextConfig._previewCategory;
+    delete nextConfig._previewIndex;
+    this._config = nextConfig;
     this.dispatchEvent(new CustomEvent('config-changed', {
       detail: { config: nextConfig },
       bubbles: true,
       composed: true,
     }));
+    this._notifyPreview();
   }
 
   _moveModule(index, direction) {
@@ -212,10 +228,6 @@ class SoccerLiveCardEditor extends LitElement {
     this._selectedModuleIndex = targetIdx;
     this._subEditorIndex = null;
     this._dispatch({ ...this._config, modules });
-    const moved = modules[targetIdx];
-    if (moved) {
-      this._firePreviewEvent(moved.id, moved.team || this._config.team, getModuleCategory(moved, this.hass, this._config));
-    }
   }
 
   _getCardLabel(item) {
@@ -251,7 +263,6 @@ class SoccerLiveCardEditor extends LitElement {
     this._selectedModuleIndex = modules.length - 1;
     this._subEditorIndex = null;
     this._dispatch({ ...this._config, modules });
-    this._firePreviewEvent(newMod.id, newMod.team || this._config.team, getModuleCategory(newMod, this.hass, this._config));
   }
 
   _changeModuleType(index, newType) {
@@ -282,7 +293,6 @@ class SoccerLiveCardEditor extends LitElement {
     this._subEditorType = null;
     this._subEditorIndex = null;
     this._dispatch({ ...this._config, modules });
-    this._firePreviewEvent(mod.id, modules[index].team || this._config.team, getModuleCategory(modules[index], this.hass, this._config));
   }
 
   _selectModule(index) {
@@ -309,7 +319,6 @@ class SoccerLiveCardEditor extends LitElement {
     this._selectedModuleIndex = index + 1;
     this._subEditorIndex = null;
     this._dispatch({ ...this._config, modules });
-    this._firePreviewEvent(cloned.id, cloned.team || this._config.team, getModuleCategory(cloned, this.hass, this._config));
   }
 
   _removeModule(index) {
@@ -320,10 +329,6 @@ class SoccerLiveCardEditor extends LitElement {
     this._subEditorType = null;
     this._subEditorIndex = null;
     this._dispatch({ ...this._config, modules });
-    const remainingMod = modules[this._selectedModuleIndex];
-    if (remainingMod) {
-      this._firePreviewEvent(remainingMod.id, remainingMod.team || this._config.team, getModuleCategory(remainingMod, this.hass, this._config));
-    }
   }
 
   _updateSelectedModule(key, value) {
@@ -407,7 +412,8 @@ class SoccerLiveCardEditor extends LitElement {
       _hide_skin_controls: true,
     };
 
-    if (this._subEditor && this._subEditorType === type && this._subEditorIndex === selectedIdx) {
+    if (this._subEditor && this._subEditorType === type && this._subEditorIndex === selectedIdx
+        && this._subEditorModuleId === selectedMod.id) {
       this._subEditor.hass = this.hass;
       try {
         this._subEditor.setConfig(modConfig);
@@ -426,7 +432,7 @@ class SoccerLiveCardEditor extends LitElement {
       const detail = e.detail?.config || {};
       const curModules = [...(this._config.modules || [])];
       const curMod = curModules[this._selectedModuleIndex];
-      if (!curMod) return;
+      if (!curMod || this._subEditor !== sub || curMod.id !== selectedMod.id) return;
 
       const merged = { ...detail };
       merged.id = curMod.id;
@@ -454,6 +460,7 @@ class SoccerLiveCardEditor extends LitElement {
 
     container.appendChild(sub);
     this._subEditor = sub;
+    this._subEditorModuleId = selectedMod.id;
     this._subEditorType = type;
     this._subEditorIndex = selectedIdx;
   }
@@ -867,7 +874,9 @@ class SoccerLiveCard extends HTMLElement {
     this._tabBar = null;
     this._contentContainer = null;
     this._childElements = new Map();
-    this._isColdLoad = true; // true until first render completes
+    this._teamModels = new Map();
+    this._logoSensors = new Map();
+    this._pendingRender = false;
     this._onPreviewEvent = null;
   }
 
@@ -878,14 +887,16 @@ class SoccerLiveCard extends HTMLElement {
   connectedCallback() {
     if (!this._onPreviewEvent) {
       this._onPreviewEvent = (e) => {
-        if (!this._isPreviewCard()) return;
-        const { moduleId, team, category } = e.detail || {};
+        const { editor, cardId, moduleId, team, category } = e.detail || {};
+        if (cardId !== previewKey(this._config) || !this._isPreviewCard()
+            || (editor && previewContext(editor) !== previewContext(this))) return;
         if (moduleId) {
           this._setPreviewModule(moduleId, team, category);
         }
       };
       window.addEventListener('soccer-live-hub-preview', this._onPreviewEvent);
     }
+    if (this._pendingRender) this._applyConfig();
   }
 
   disconnectedCallback() {
@@ -896,26 +907,7 @@ class SoccerLiveCard extends HTMLElement {
   }
 
   _isPreviewCard() {
-    if (this.preview === true) return true;
-    let curr = this;
-    while (curr) {
-      const tag = (curr.tagName || '').toLowerCase();
-      const cls = String(curr.className || '').toLowerCase();
-      if (
-        tag === 'hui-card-preview' ||
-        tag === 'hui-dialog-edit-card' ||
-        cls.includes('element-preview')
-      ) {
-        return true;
-      }
-      const root = curr.getRootNode ? curr.getRootNode() : null;
-      if (root && root.host) {
-        curr = root.host;
-      } else {
-        curr = curr.parentElement;
-      }
-    }
-    return false;
+    return Boolean(previewContext(this));
   }
 
   _setPreviewModule(moduleId, team, category) {
@@ -923,6 +915,8 @@ class SoccerLiveCard extends HTMLElement {
     const myModules = this._getModules();
     const targetMod = myModules.find(m => m.id === moduleId);
     if (!targetMod) return;
+    if (this._activeModuleId === moduleId && this._activeTeam === (team || targetMod.team || this._config.team || 'Geral')
+        && this._activeCategory === category) return;
 
     if (team && team !== 'Geral') {
       this._activeTeam = team;
@@ -975,7 +969,8 @@ class SoccerLiveCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    if (!this._config) return;
+    this._teamModels.clear();
+    if (!this._config || this._pendingRender) return;
     const wrapper = this.querySelector('.soccer-live-hub-wrapper');
     if (wrapper) {
       this._updateHeader(wrapper);
@@ -998,7 +993,7 @@ class SoccerLiveCard extends HTMLElement {
           competition: effectiveCategory,
           skin: this._config.skin,
           appearance: this._config.appearance || 'ha',
-          palette: this._config.palette || 'purple',
+          palette: this._config.palette || 'blue',
           language: this._config.language,
           entity: resolvedEntity,
           card_type: mod.type,
@@ -1115,7 +1110,10 @@ class SoccerLiveCard extends HTMLElement {
     if (mod.entity) return mod.entity;
     const teamName = mod.team || this._config?.team || '';
     const type = normalizeCardType(mod.type || 'team');
-    const models = discoverSoccerModels(this._hass, { ...this._config, team: teamName }) || {};
+    if (!this._teamModels.has(teamName)) {
+      this._teamModels.set(teamName, discoverSoccerModels(this._hass, { ...this._config, team: teamName }) || {});
+    }
+    const models = this._teamModels.get(teamName);
 
     const preferred = moduleEntity(type, models);
     if (this._hass?.states?.[preferred]?.attributes?.hub_domain === 'soccer_live_hub') return preferred;
@@ -1156,27 +1154,42 @@ class SoccerLiveCard extends HTMLElement {
     delete cleanConfig._previewModuleId;
     delete cleanConfig._previewTeam;
     delete cleanConfig._previewCategory;
+    delete cleanConfig._previewIndex;
 
     this._config = cleanConfig;
+    this._teamModels.clear();
+    this._logoSensors.clear();
     const configuredIds = new Set(this._getModules().map(mod => mod.id));
     for (const id of this._childElements.keys()) {
       if (!configuredIds.has(id)) this._childElements.delete(id);
     }
 
-    if (this._isPreviewCard()) {
-      // In editor preview: keep current selected module if it still exists in the config
-      if (!this._activeModuleId || !cleanConfig.modules?.some(m => m.id === this._activeModuleId)) {
-        this._activeModuleId = cleanConfig.modules?.[0]?.id || null;
-      }
+    // Detached cards do not yet know whether they belong to the dashboard
+    // or to hui-card-preview. Never restore session state until connected.
+    this._pendingRender = true;
+    if (this.isConnected) this._applyConfig();
+  }
+
+  _applyConfig() {
+    this._pendingRender = false;
+    const context = previewContext(this);
+    if (context) {
+      const modules = this._getModules();
+      const editor = [...activeEditors].find(e => previewContext(e) === context
+        && previewKey(e._config) === previewKey(this._config)
+        && modules.some(m => m.id === e._config.modules?.[e._selectedModuleIndex]?.id));
+      const id = editor?._config.modules[editor._selectedModuleIndex]?.id ?? this._activeModuleId;
+      const selected = modules.find(m => m.id === id) || modules[0];
+      this._activeModuleId = selected?.id;
+      this._activeTeam = selected?.team || this._config.team || 'Geral';
+      this._activeCategory = this._getModuleCategory(selected);
     } else {
       // On dashboard: ALWAYS start at first module on fresh load!
       this._activeModuleId = null;
       this._loadSavedState(); // restores team/category only
     }
 
-    applySkin(this, this._config);
     this._renderCard();
-    this._isColdLoad = false;
   }
 
   _applyWrapperTheme(wrapper) {
@@ -1208,11 +1221,20 @@ class SoccerLiveCard extends HTMLElement {
   _getActiveTeamLogo(teamName) {
     if (!teamName || teamName === 'Geral') return null;
 
-    for (const [id, st] of Object.entries(this._hass?.states || {})) {
+    const states = this._hass?.states || {};
+    const cachedId = this._logoSensors.get(teamName);
+    const cached = states[cachedId]?.attributes;
+    if (cached?.team_logo && cached.team_logo !== 'N/A' && matchesTeamSensor(cachedId, cached, teamName)) {
+      return cached.team_logo;
+    }
+    for (const [id, st] of Object.entries(states)) {
       if (!id.startsWith('sensor.')) continue;
       const attrs = st?.attributes || {};
       if (matchesTeamSensor(id, attrs, teamName)) {
-        if (attrs.team_logo && attrs.team_logo !== 'N/A') return attrs.team_logo;
+        if (attrs.team_logo && attrs.team_logo !== 'N/A') {
+          this._logoSensors.set(teamName, id);
+          return attrs.team_logo;
+        }
 
         const matchPool = [...(attrs.matches || []), ...(attrs.upcoming_matches || []), ...(attrs.previous_matches || [])];
         for (const m of matchPool) {
@@ -1562,6 +1584,7 @@ class SoccerLiveCard extends HTMLElement {
     let el = this._childElements.get(mod.id);
     if (!el || el.tagName.toLowerCase() !== elementName) {
       el = document.createElement(elementName);
+      el.setAttribute('data-hub-module', '');
       this._childElements.set(mod.id, el);
     }
 
@@ -1579,7 +1602,7 @@ class SoccerLiveCard extends HTMLElement {
       competition: effectiveCategory,
       skin: this._config.skin,
       appearance: this._config.appearance || 'ha',
-      palette: this._config.palette || 'purple',
+      palette: this._config.palette || 'blue',
       language: this._config.language,
       entity: resolvedEntity,
       card_type: type,
@@ -1595,35 +1618,6 @@ class SoccerLiveCard extends HTMLElement {
       el.hass = blendHassSources(this._hass, modConfig);
       el._isLoading = false;
     }
-
-    setTimeout(() => {
-      if (el.shadowRoot) {
-        const styleId = 'soccer-live-hub-flatten';
-        if (!el.shadowRoot.getElementById(styleId)) {
-          const style = document.createElement('style');
-          style.id = styleId;
-          style.textContent = `
-            ha-card {
-              background: transparent !important;
-              border: none !important;
-              box-shadow: none !important;
-              border-radius: 0 !important;
-              padding: 0 !important;
-              margin: 0 !important;
-            }
-            :host {
-              --cl-accent: #0284c7 !important;
-              --cl-accent-2: #0f172a !important;
-              --cl-accent-rgb: 2,132,199 !important;
-              --cl-accent-2-rgb: 15,23,42 !important;
-              --cl-live: #ef4444 !important;
-              --cl-live-glow: rgba(239,68,68,0.4) !important;
-            }
-          `;
-          el.shadowRoot.appendChild(style);
-        }
-      }
-    }, 50);
 
     return el;
   }
@@ -1681,27 +1675,4 @@ if (!customElements.get('soccer-live-card')) {
 }
 if (!customElements.get('soccer-live-card-editor')) {
   customElements.define('soccer-live-card-editor', class extends SoccerLiveCardEditor {});
-}
-
-window.customCards = window.customCards || [];
-const hubTypes = ['soccer-live-hub', 'custom:soccer-live-hub'];
-for (const cardType of hubTypes) {
-  if (!window.customCards.some(c => c.type === cardType)) {
-    window.customCards.push({
-      type: cardType,
-      name: 'Soccer Live Hub',
-      description: 'Cartão modular de Futebol com resultados em direto, classificação, último jogo e mais.',
-      preview: true,
-      documentationURL: 'https://github.com/nelsonamen/Soccer-Live-Hub',
-    });
-  }
-}
-if (!window.customCards.some(c => c.type === 'soccer-live-bracket' || c.type === 'custom:soccer-live-bracket')) {
-  window.customCards.push({
-    type: 'soccer-live-bracket',
-    name: 'Soccer Live Bracket',
-    description: 'Quadro de eliminatórias, árvore do torneio e calendário para taças e fases a eliminar.',
-    preview: true,
-    documentationURL: 'https://github.com/nelsonamen/Soccer-Live-Hub',
-  });
 }

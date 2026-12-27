@@ -2,17 +2,25 @@
 // Allows cards to display last-known state when integration is offline
 
 const CACHE_KEY_PREFIX = 'soccer_live_hub_cache_';
-const CACHE_SCHEMA_VERSION = 3;
+const CACHE_SCHEMA_VERSION = 4;
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours
-const _lastWritten = new Map(); // entityId -> last JSON string written
+const _lastWritten = new Map(); // scoped entity key -> last payload and write time
 const MAX_LAST_WRITTEN = 50;
 const MAX_CACHE_ENTRIES = 50;
+
+// A mixed team entity has a separate latest edition per competition. Keep
+// the unfiltered feed separate even when its competition_code is the same.
+function cacheId(entityId, config) {
+  const slug = config?.league_slug;
+  return slug ? entityId + '::' + slug : entityId;
+}
 
 function contextConflicts(data, expected) {
   const normalize = value => String(value ?? '').trim().toLowerCase();
   const fields = source => [
     source.config_entry_id, source.competition_id ?? source.league_id,
-    source.competition_code, source.league_name, source.season_id, source.season,
+    source.league_slug ?? source.competition_code, source.league_name,
+    source.season_id ?? source.season_year, source.season,
     source.season_start, source.season_end, source.team_id, source.team_name,
   ].map(normalize);
   const actual = fields(data);
@@ -55,17 +63,21 @@ export class OfflineCache {
     }
   }
 
-  static set(entityId, data) {
+  static set(entityId, data, config = null) {
     try {
+      entityId = cacheId(entityId, config ?? data);
       const json = JSON.stringify(data);
-      if (_lastWritten.get(entityId) === json) return; // no change, skip write
+      const previous = _lastWritten.get(entityId);
+      const timestamp = Date.now();
+      if (previous?.json === json && timestamp - previous.timestamp < CACHE_DURATION / 2) return;
       if (_lastWritten.size >= MAX_LAST_WRITTEN) {
         _lastWritten.delete(_lastWritten.keys().next().value);
       }
-      const payload = { schema: CACHE_SCHEMA_VERSION, timestamp: Date.now(), data };
+      const payload = { schema: CACHE_SCHEMA_VERSION, timestamp, data };
       localStorage.setItem(CACHE_KEY_PREFIX + entityId, JSON.stringify(payload));
-      _lastWritten.set(entityId, json);
-      this._prune();
+      _lastWritten.set(entityId, {json, timestamp});
+      // Score updates replace an existing key and need no full storage scan.
+      if (!previous) this._prune();
     } catch (e) {
       console.debug('Failed to cache:', e);
     }
@@ -73,6 +85,7 @@ export class OfflineCache {
 
   static get(entityId, expectedContext = null, config = null) {
     try {
+      entityId = cacheId(entityId, config);
       const cached = localStorage.getItem(CACHE_KEY_PREFIX + entityId);
       if (!cached) return null;
 
@@ -103,8 +116,9 @@ export class OfflineCache {
     }
   }
 
-  static clear(entityId) {
+  static clear(entityId, config = null) {
     try {
+      entityId = cacheId(entityId, config);
       localStorage.removeItem(CACHE_KEY_PREFIX + entityId);
       _lastWritten.delete(entityId);
     } catch (e) {
@@ -121,8 +135,9 @@ export class OfflineCache {
     }
   }
 
-  static getAge(entityId) {
+  static getAge(entityId, config = null) {
     try {
+      entityId = cacheId(entityId, config);
       const cached = localStorage.getItem(CACHE_KEY_PREFIX + entityId);
       if (!cached) return null;
       const { timestamp } = JSON.parse(cached);

@@ -37,22 +37,26 @@ class Client:
         self.resume = 0
         self.failures = {}
 
-    async def get(self, url, ttl):
-        item = self.cache.get(url)
-        if item and monotonic() - item[0] < ttl:
-            self.cache.move_to_end(url)
-            return item[1]
-        if url not in self.pending:
-            task = asyncio.create_task(self._load(url))
-            self.pending[url] = task
+    async def get(self, url, ttl, *, phase=None, validate=None):
+        # A later caller must never extend the lifetime of a live response.
+        # Isolate in-flight requests too, even if the final whistle comes
+        # before the last live request has completed.
+        key = (url, phase)
+        item = self.cache.get(key)
+        if item and monotonic() - item[0] < min(ttl, item[1]):
+            self.cache.move_to_end(key)
+            return item[2]
+        if key not in self.pending:
+            task = asyncio.create_task(self._load(key, ttl, validate))
+            self.pending[key] = task
 
             def complete(done):
-                self.pending.pop(url, None)
+                self.pending.pop(key, None)
                 if not done.cancelled():
                     done.exception()
 
             task.add_done_callback(complete)
-        return await asyncio.shield(self.pending[url])
+        return await asyncio.shield(self.pending[key])
 
     async def close(self):
         tasks = list(self.pending.values())
@@ -60,7 +64,8 @@ class Client:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def _load(self, url):
+    async def _load(self, key, ttl, validate):
+        url, _ = key
         async with self.limit:
             count, retry = self.failures.get(url, (0, 0))
             if monotonic() < max(retry, self.resume):
@@ -88,6 +93,7 @@ class Client:
                         not isinstance(data, dict)
                         or data.get("error")
                         or data.get("code") in (400, 404, 500)
+                        or (validate and not validate(data))
                     ):
                         raise Unavailable
             except (
@@ -102,14 +108,26 @@ class Client:
                 self.failures[url] = (count + 1, monotonic() + 30 * 2 ** min(count, 5))
                 raise Unavailable from exc
             self.failures.pop(url, None)
-            self.cache[url] = (monotonic(), data)
-            self.cache.move_to_end(url)
+            self.cache[key] = (monotonic(), ttl, data)
+            self.cache.move_to_end(key)
             if len(self.cache) > 96:
                 self.cache.popitem(last=False)
             return data
 
     async def catalog(self):
-        data = await self.get(CATALOG, 86400)
+        data = await self.get(
+            CATALOG,
+            86400,
+            validate=lambda d: (
+                bool(d.get("leagues"))
+                and isinstance(d["leagues"], list)
+                and all(isinstance(row, dict) for row in d["leagues"])
+                and any(
+                    valid_slug(row.get("slug")) and row.get("name")
+                    for row in d["leagues"]
+                )
+            ),
+        )
         return {
             x["slug"]: x
             for x in data.get("leagues", [])
@@ -117,7 +135,11 @@ class Client:
         }
 
     async def teams(self, slug):
-        data = await self.get(f"{SOCCER}{slug}/teams", 86400)
+        data = await self.get(
+            f"{SOCCER}{slug}/teams",
+            86400,
+            validate=lambda d: isinstance(d.get("sports"), list) and bool(d["sports"]),
+        )
         return {
             str(t["id"]): t["displayName"]
             for sport in data.get("sports", [])
@@ -128,18 +150,28 @@ class Client:
 
     async def schedule(self, team_id, future, ttl):
         url = f"{SOCCER}all/teams/{team_id}/schedule"
-        data = await self.get(url + ("?fixture=true" if future else ""), ttl)
-        if str(data.get("team", {}).get("id")) != team_id or not isinstance(
-            data.get("events"), list
-        ):
-            raise Unavailable
-        return data
+        return await self.get(
+            url + ("?fixture=true" if future else ""),
+            ttl,
+            validate=lambda d: (
+                isinstance(d.get("team"), dict)
+                and str(d["team"].get("id")) == team_id
+                and valid_events(d)
+            ),
+        )
 
     async def board(self, slug, date="", ttl=21600):
         suffix = f"?dates={date}&limit=500" if date else ""
-        data = await self.get(f"{SOCCER}{slug}/scoreboard{suffix}", ttl)
-        if not data.get("leagues") or not isinstance(data.get("events"), list):
-            raise Unavailable
+        data = await self.get(
+            f"{SOCCER}{slug}/scoreboard{suffix}",
+            ttl,
+            validate=lambda d: (
+                isinstance(d.get("leagues"), list)
+                and bool(d["leagues"])
+                and isinstance(d["leagues"][0], dict)
+                and valid_events(d)
+            ),
+        )
         if len(data["events"]) >= 500:
             if len(date) not in (4, 6):
                 raise Unavailable
@@ -158,10 +190,37 @@ class Client:
             return {**data, "events": events}
         return data
 
-    async def summary(self, slug, event, ttl):
+    async def summary(self, slug, event, ttl, *, phase="lookup"):
         if not valid_slug(slug) or not event.isdigit():
             raise Unavailable
-        data = await self.get(f"{SOCCER}{slug}/summary?event={event}", ttl)
-        if str(data.get("header", {}).get("id")) != event:
-            raise Unavailable
-        return data
+        return await self.get(
+            f"{SOCCER}{slug}/summary?event={event}",
+            ttl,
+            phase=phase,
+            validate=lambda d: valid_summary(d, event, phase),
+        )
+
+
+def valid_summary(data, event, phase):
+    header = data.get("header")
+    if not isinstance(header, dict) or str(header.get("id")) != event:
+        return False
+    if phase == "post":
+        competitions = header.get("competitions") or [{}]
+        if not isinstance(competitions, list) or not isinstance(competitions[0], dict):
+            return False
+        meta = competitions[0].get("status") or {}
+        if not isinstance(meta, dict):
+            return False
+        status = meta.get("type") or {}
+        if not isinstance(status, dict):
+            return False
+        if status.get("state") in ("pre", "in") or status.get("completed") is False:
+            return False
+    return True
+
+
+def valid_events(data):
+    return isinstance(data.get("events"), list) and all(
+        isinstance(event, dict) for event in data["events"]
+    )

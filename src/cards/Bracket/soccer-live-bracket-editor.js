@@ -26,6 +26,8 @@ class SoccerLiveBracketEditor extends LitElement {
   setConfig(config) {
     if (!config) throw new Error('Invalid configuration');
     this._config = { ...config };
+    delete this._config.style;
+    delete this._config.tree_show_playoffs;
   }
 
   _t(key) { return t(key, resolveLang(this.hass, this._config)); }
@@ -145,13 +147,6 @@ class SoccerLiveBracketEditor extends LitElement {
         ` : ''}
 
         <h3>${this._t("editor.settings")}</h3>
-        <div>
-          <label class="field-label">${this._t('editor.style')}</label>
-          <select data-config-value="style" @change=${this._selectChanged}>
-            <option value="list" ?selected=${this._config.style !== 'tree'}>${this._t('editor.style_list')}</option>
-            <option value="tree" ?selected=${this._config.style === 'tree'}>${this._t('editor.style_tree')}</option>
-          </select>
-        </div>
         <div class="option">
           <label>${this._t('editor.bracket_show_next_match')}</label>
           <ha-switch
@@ -160,26 +155,14 @@ class SoccerLiveBracketEditor extends LitElement {
             @change=${this._switchChanged}
           ></ha-switch>
         </div>
-        ${this._config.style !== 'tree' ? html`
-          <div class="option">
-            <label>${this._t('editor.bracket_compact')}</label>
-            <ha-switch
-              .checked=${this._config.compact === true}
-              data-config-value="compact"
-              @change=${this._switchChanged}
-            ></ha-switch>
-          </div>
-        ` : ''}
-        ${this._config.style === 'tree' ? html`
-          <div class="option">
-            <label>${this._t('editor.tree_playoffs')}</label>
-            <ha-switch
-              .checked=${this._config.tree_show_playoffs === true}
-              data-config-value="tree_show_playoffs"
-              @change=${this._switchChanged}
-            ></ha-switch>
-          </div>
-        ` : ''}
+        <div class="option">
+          <label>${this._t('editor.bracket_compact')}</label>
+          <ha-switch
+            .checked=${this._config.compact === true}
+            data-config-value="compact"
+            @change=${this._switchChanged}
+          ></ha-switch>
+        </div>
         <div>
           <label class="field-label">${this._t('editor.my_team')}</label>
           <input type="text"
