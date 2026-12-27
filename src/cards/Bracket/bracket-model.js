@@ -683,11 +683,17 @@ function twoLegsToTie(m1, m2) {
   };
 }
 
+// ESPN calendars cover the entire competition, including non-knockout phases.
+export function isGroupPhaseMatch(m) {
+  const phase = m?.season_info || m?.group || m?.round || m?.stage || m?.stage_name || m?.round_name;
+  return resolveRoundInfo(phase).track === 'group';
+}
+
 /** Synthesize knockout rounds from flat match lists (e.g., Taça de Portugal match_day / team_matches sensors). */
 export function buildRoundsFromMatches(matches, options = {}) {
   const seasonCtx = options.seasonContext || null;
   const scoped = seasonCtx ? filterItemsByContext(matches, seasonCtx) : (Array.isArray(matches) ? matches : []);
-  const list = scoped.filter(m => m && (m.home_team || m.away_team ||
+  const list = scoped.filter(m => m && !isGroupPhaseMatch(m) && (m.home_team || m.away_team ||
     ((m.event_id || m.date_iso || m.date || m.is_tbd) && (m.season_info || m.group || m.round || m.stage))));
   if (!list.length) return [];
 
@@ -909,7 +915,8 @@ export function sortBracketRounds(rawRounds, options = {}) {
     : (Array.isArray(rawRounds) ? rawRounds : []);
 
   const enriched = enrichRoundsFromMatches(scopedRounds, scopedMatches);
-  const normalized = normalizeBracketRounds(enriched);
+  const normalized = normalizeBracketRounds(enriched).filter(round =>
+    getRoundTrack(round) !== 'group' && resolveRoundInfo(round.name).track !== 'group');
   const separated = separateDisjointTracks(normalized);
 
   const trackWeight = (r) => {

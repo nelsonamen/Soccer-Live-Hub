@@ -428,3 +428,12 @@ test('a confirmed participant replaces the placeholder on the next sensor update
   assert.equal(second.team_b.name, 'Beta');
   assert.equal(first.team_b.name, '');
 });
+
+test('league and group stages stay out of knockout rounds, including explicit brackets', () => {
+  const game = {home_team:'FC Porto', away_team:'Slavia Prague', event_id:'1', season_info:'league-phase'};
+  const quarter = {...game, event_id:'2', season_info:'quarterfinals'};
+  assert.deepEqual(buildRoundsFromMatches([game]), []);
+  assert.deepEqual(buildRoundsFromMatches([game, quarter]).map(r=>r.name), ['quarterfinals']);
+  assert.deepEqual(sortBracketRounds([{name:'Fase de Liga', ties:[{single:game}]},
+    {name:'Group Stage', ties:[]}, {name:'Final', ties:[]}]).map(r=>r.name), ['Final']);
+});

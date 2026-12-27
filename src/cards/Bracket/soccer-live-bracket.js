@@ -17,6 +17,7 @@ import {
 import { formatGroupLabel, localizeTeamName } from '../shared-localization.js';
 import {
   drawSlot,
+  isGroupPhaseMatch,
   resolveRoundInfo,
   formatBracketRoundLabel,
   sortBracketRounds,
@@ -1098,6 +1099,7 @@ class SoccerLiveBracketCard extends LitElement {
     });
     const scheduleMatches = filterItemsByContext(unfilteredSchedule, seasonContext);
     const hasSchedule = scheduleMatches.length > 0;
+    const knockoutMatches = scheduleMatches.filter(m => !isGroupPhaseMatch(m));
 
     const rawRounds = extractRawBracketRounds(stateObj.attributes, scheduleMatches, {
       filterCompetition: this._config.filter_competition,
@@ -1105,7 +1107,7 @@ class SoccerLiveBracketCard extends LitElement {
       seasonContext,
     });
     const rounds = sortBracketRounds(rawRounds, {
-      matches: scheduleMatches,
+      matches: knockoutMatches,
       competition: compContext,
       seasonContext,
     });
@@ -1134,7 +1136,7 @@ class SoccerLiveBracketCard extends LitElement {
 
     const effectiveTab = this._userSelectedTab
       ? this._activeTab
-      : (rounds.length > 0 ? 'bracket' : hasGroups ? 'groups' : hasSchedule ? 'schedule' : 'bracket');
+      : (rounds.length > 0 || knockoutMatches.length < scheduleMatches.length ? 'bracket' : hasGroups ? 'groups' : hasSchedule ? 'schedule' : 'bracket');
     if (this._activeTab !== effectiveTab && !this._userSelectedTab) {
       this._activeTab = effectiveTab;
     }
@@ -1143,7 +1145,7 @@ class SoccerLiveBracketCard extends LitElement {
       <ha-card class="${this._compact ? 'compact' : ''} style-${this._cardStyle}">
         <div class="hero-bg"></div>
 
-        ${this._renderMyNextMatch(scheduleMatches, rounds)}
+        ${this._renderMyNextMatch(effectiveTab === 'bracket' ? knockoutMatches : scheduleMatches, rounds)}
 
         ${(hasGroups || hasSchedule) ? html`
           <div class="bracket-tabs" role="tablist">

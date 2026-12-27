@@ -6,6 +6,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import slugify
 
 from .const import DETAIL, DOMAIN
 
@@ -60,6 +61,8 @@ class HubSensor(CoordinatorEntity, SensorEntity):
             or attrs.get("team_name")
             or attrs["league_name"]
         }
+        if kind == "team":
+            identifier = slugify(attrs["team_name"]) or identifier
         self._object_id = f"{DOMAIN}_{identifier.replace('.', '_')}_{kind}"
 
     @property

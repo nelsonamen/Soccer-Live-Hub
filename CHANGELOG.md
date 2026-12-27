@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.0.1
+
+- Use team names for new sensor entity IDs while preserving existing registry IDs.
+- Keep league and group fixtures out of knockout rounds and the knockout match banner. Standings and schedules remain available.
+- Replace the green icon with a black and white football.
+
 ## v4.0.0
 
 - Retain group standings during knockout stages and scope team modules by ESPN league slug.

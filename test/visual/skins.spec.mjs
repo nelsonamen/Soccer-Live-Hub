@@ -782,3 +782,24 @@ test('Hub resolves team sensors after configuration in tabs and stack', async ({
   for (const team of await teams.all()) await expect(team.locator('ha-card')).toContainText('Nacional');
   expect(errors).toEqual([]);
 });
+
+test('Champions league phase stays in standings and schedule, outside knockout view', async ({page}) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    const card = document.createElement('soccer-live-bracket');
+    card.setConfig({entity:'sensor.calendar',my_team:'FC Porto',language:'pt'});
+    const matches = [{event_id:'1',season_info:'league-phase',home_team:'FC Porto',away_team:'Slavia Prague',
+      date_iso:new Date(Date.now()+86400000).toISOString(),state:'pre'}];
+    const standings_groups = [{name:'League Phase',standings:[{rank:1,team_name:'FC Porto',points:3}]}];
+    card.hass = {...window.__previewHass, states:{'sensor.calendar':{state:'pre',attributes:{matches,standings_groups}}}};
+    document.querySelector('#target').replaceChildren(card);
+  });
+  const card = page.locator('#target soccer-live-bracket');
+  await expect(card.locator('.empty-state')).toBeVisible();
+  await expect(card.locator('.mnb-name, .tie-row')).toHaveCount(0);
+  await card.locator('.bracket-tab').nth(1).click();
+  await expect(card.locator('.group-title')).toContainText('Fase de Liga');
+  await card.locator('.bracket-tab').last().click();
+  await expect(card.locator('.sched-name').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});

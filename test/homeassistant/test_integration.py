@@ -48,6 +48,12 @@ async def test_install_manage_and_unload(hass, enable_custom_integrations):
         ]
         assert len(states) == 4
         assert (
+            hass.states.get("sensor.soccer_live_hub_fc_porto_team").attributes[
+                "team_id"
+            ]
+            == "437"
+        )
+        assert (
             len([s for s in states if s.attributes["sensor_type"] == "standings"]) == 1
         )
         options = hass.config_entries.options

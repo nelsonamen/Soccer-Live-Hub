@@ -99,7 +99,7 @@ const TRANSLATIONS = {
 
     // Bracket UI
     'bracket.empty.title': 'Bracket not available',
-    'bracket.empty.sub': 'Knockout stage starts soon',
+    'bracket.empty.sub': 'No knockout fixtures available yet',
     'bracket.tbd': 'TBD',
     'bracket.pending_team': 'To be decided',
     'bracket.winner_of': 'Winner of',
@@ -844,7 +844,7 @@ const TRANSLATIONS = {
     'round.short.r16': 'Oitavos',
 
     'bracket.empty.title': 'Quadro não disponível',
-    'bracket.empty.sub': 'A fase eliminatória começa em breve',
+    'bracket.empty.sub': 'Ainda não há jogos das eliminatórias disponíveis',
     'bracket.tbd': 'A def.',
     'bracket.pending_team': 'Por definir',
     'bracket.winner_of': 'Vencedor de',
