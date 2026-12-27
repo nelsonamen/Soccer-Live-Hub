@@ -480,7 +480,7 @@ class SoccerLiveCardEditor extends LitElement {
           <input
             type="text"
             .value=${this._config.title || ''}
-            placeholder="ex. Futebol"
+            placeholder="${this._t('editor.title_example')}"
             @change=${e => this._dispatch({ ...this._config, title: e.target.value })}
           >
         </div>
@@ -509,7 +509,7 @@ class SoccerLiveCardEditor extends LitElement {
         <div class="field-group" style="margin-top: 16px; border-top: 1px solid var(--divider-color, rgba(0,0,0,0.1)); padding-top: 12px;">
           ${renderAppearanceControl(this, this._config, k => this._t(k))}
           <div class="option" style="margin-top: 12px; display: flex; align-items: center; justify-content: space-between;">
-            <label class="field-label" style="margin:0;">Mostrar logótipos nas abas de navegação</label>
+            <label class="field-label" style="margin:0;">${this._t('editor.tab_logos')}</label>
             <ha-switch
               .checked=${this._config.show_tab_logos !== false}
               @change=${e => this._dispatch({ ...this._config, show_tab_logos: e.target.checked })}
@@ -535,7 +535,7 @@ class SoccerLiveCardEditor extends LitElement {
             const rawTitle = mod.title || '';
             const titleStr = (rawTitle.toLowerCase() === 'chave' || rawTitle.toLowerCase() === 'eliminatórias' || rawTitle.toLowerCase() === 'eliminatorias')
               ? (this._t('card.bracket') || modMeta?.label || 'Eliminatórias')
-              : (rawTitle || modMeta?.label || mod.type);
+              : (rawTitle || this._getCardLabel(modMeta) || mod.type);
             const teamName = mod.team || this._config?.team || '';
             const catName = getModuleCategory(mod, this.hass, this._config);
             const tagParts = [teamName, catName && catName !== 'Geral' ? catName : ''].filter(Boolean);
@@ -593,7 +593,7 @@ class SoccerLiveCardEditor extends LitElement {
               .value=${selectedMod.team || this._config.team || ''}
               @change=${e => this._moduleTeamChanged(e.target.value)}
             >
-              <option value="">— ${this._t('editor.inherit_card_team', { team: this._config.team || 'Geral' })} —</option>
+              <option value="">— ${this._t('editor.inherit_card_team', { team: this._config.team || this._t('hub.general') })} —</option>
               ${availableTeams.map(t => html`
                 <option value=${t.name} ?selected=${(selectedMod.team || this._config.team) === t.name}>${t.name}</option>
               `)}
@@ -1003,6 +1003,18 @@ class SoccerLiveCard extends HTMLElement {
           entity: resolvedEntity,
           card_type: mod.type,
         };
+        // HA may deliver the first state snapshot after setConfig, or rename a sensor.
+        if (!mod.entity && child._hubEntity !== resolvedEntity) {
+          if (resolvedEntity) {
+            child.setConfig(modConfig);
+          } else {
+            // Discard the previous binding when a tracked team disappears.
+            this._childElements.delete(mod.id);
+            child.replaceWith(this._createModuleElement(mod));
+            continue;
+          }
+          child._hubEntity = resolvedEntity;
+        }
         child.hass = blendHassSources(hass, modConfig);
         child._isLoading = false;
       }
@@ -1036,7 +1048,7 @@ class SoccerLiveCard extends HTMLElement {
     const modules = Array.isArray(moduleList) ? moduleList : this._getModules();
     const groups = new Map();
     if (!Array.isArray(modules)) {
-      groups.set('Geral', [{ id: 'mod_default', type: 'team', title: 'Próximo Jogo', entity: '' }]);
+      groups.set('Geral', [{ id: 'mod_default', type: 'team', title: this._t('card.team'), entity: '' }]);
       return groups;
     }
     for (const mod of modules) {
@@ -1047,7 +1059,7 @@ class SoccerLiveCard extends HTMLElement {
       if (list) list.push(mod);
     }
     if (groups.size === 0) {
-      groups.set('Geral', [{ id: 'mod_default', type: 'team', title: 'Próximo Jogo', entity: '' }]);
+      groups.set('Geral', [{ id: 'mod_default', type: 'team', title: this._t('card.team'), entity: '' }]);
     }
     return groups;
   }
@@ -1094,7 +1106,9 @@ class SoccerLiveCard extends HTMLElement {
     }
     if (rawTitle) return rawTitle;
     const meta = CARD_REGISTRY.find(c => c.value === mod.type);
-    return meta?.label || mod.type || 'Módulo';
+    const key = 'card.' + String(mod.type || '').replaceAll('-', '_');
+    const translated = this._t(key);
+    return translated !== key ? translated : meta?.label || mod.type || 'Module';
   }
 
   _resolveModuleEntity(mod) {
@@ -1103,6 +1117,8 @@ class SoccerLiveCard extends HTMLElement {
     const type = normalizeCardType(mod.type || 'team');
     const models = discoverSoccerModels(this._hass, { ...this._config, team: teamName }) || {};
 
+    const preferred = moduleEntity(type, models);
+    if (this._hass?.states?.[preferred]?.attributes?.hub_domain === 'soccer_live_hub') return preferred;
     if (type === 'team') {
       if (teamName) {
         for (const [id, st] of Object.entries(this._hass?.states || {})) {
@@ -1224,8 +1240,8 @@ class SoccerLiveCard extends HTMLElement {
     }
 
     const teamLogo = this._getActiveTeamLogo(this._activeTeam);
-    const titleText = this._config.title || 'DESPORTO';
-    const subtitleText = this._config.subtitle || (this._activeTeam && this._activeTeam !== 'Geral' ? this._activeTeam : 'Futebol');
+    const titleText = this._config.title || this._t('hub.sports').toUpperCase();
+    const subtitleText = this._config.subtitle || (this._activeTeam && this._activeTeam !== 'Geral' ? this._activeTeam : this._t('hub.football'));
 
     const signature = JSON.stringify([teamLogo, titleText, subtitleText]);
     if (header._hubSignature === signature) return;
@@ -1571,6 +1587,7 @@ class SoccerLiveCard extends HTMLElement {
 
     try {
       el.setConfig(modConfig);
+      el._hubEntity = resolvedEntity;
     } catch (e) {
       if (modConfig.entity) console.warn(`SoccerLiveCard: setConfig failed for module ${mod.id}:`, e);
     }

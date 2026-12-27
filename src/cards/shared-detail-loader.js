@@ -17,7 +17,7 @@ export async function requestMatchDetails(hass, attrs, match) {
   // Soccer Live's response-enabled service can return details immediately over
   // HA's existing call_service WebSocket command. Third-party providers that
   // only expose a fire-and-refresh service keep using the legacy fallback.
-  if (domain === 'soccer_live' && typeof hass?.callWS === 'function') {
+  if (['soccer_live_hub', 'soccer_live'].includes(domain) && typeof hass?.callWS === 'function') {
     const result = await hass.callWS({
       type: 'call_service',
       domain,
@@ -38,5 +38,5 @@ export async function requestMatchDetails(hass, attrs, match) {
 export function updatedMatch(attrs, eventId) {
   if (!eventId) return null;
   if (String(attrs?.next_match?.event_id) === String(eventId)) return attrs.next_match;
-  return (attrs?.matches || []).find(match => String(match.event_id) === String(eventId)) || null;
+  return [...(attrs?.matches || []), ...(attrs?.previous_matches || [])].find(match => String(match.event_id) === String(eventId)) || null;
 }

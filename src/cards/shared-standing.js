@@ -10,6 +10,7 @@ export function competitionSchedule(states, attrs, explicitId) {
   for (const id in states) {
     if (!id.startsWith('sensor.')) continue;
     const candidate = states[id]?.attributes;
+    if (attrs.hub_domain && candidate?.league_slug !== attrs.league_slug) continue;
     if (candidate?.config_entry_id !== attrs.config_entry_id || candidate.sensor_type !== 'match_day'
         || !Array.isArray(candidate.matches) || !candidate.matches.length) continue;
     if (found) return;

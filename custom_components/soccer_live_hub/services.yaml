@@ -1,0 +1,7 @@
+get_match_details:
+  fields:
+    match_id:
+      required: true
+      example: "401885362"
+      selector:
+        text:

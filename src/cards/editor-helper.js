@@ -1,3 +1,4 @@
+import { resolveRoundInfo } from './Bracket/bracket-model.js';
 import { html, css } from 'lit';
 import { normalizeTeamName, sameSensorTeam } from './shared-match-result.js';
 
@@ -26,12 +27,7 @@ export const editorStyles = css`
 // their endonym rather than the bare code.
 const LANGUAGES = [
   ['en', 'English'],
-  ['nl', 'Nederlands'],
-  ['de', 'Deutsch'],
-  ['pt', 'Português'],
-  ['fr', 'Français'],
-  ['es', 'Español'],
-  ['it', 'Italiano'],
+  ['pt', 'Português (Portugal)'],
 ];
 const LANGUAGE_NAME = Object.fromEntries(LANGUAGES);
 
@@ -140,7 +136,7 @@ export function discoverSoccerTeams(hass) {
   const teamsMap = new Map();
 
   for (const [entityId, stateObj] of Object.entries(hass.states)) {
-    if (!entityId.startsWith('sensor.soccer_live_') && !entityId.startsWith('sensor.soccer_')) continue;
+    if (stateObj?.attributes?.hub_domain !== 'soccer_live_hub' && !entityId.startsWith('sensor.soccer_live_') && !entityId.startsWith('sensor.soccer_')) continue;
     const attrs = stateObj?.attributes || {};
     const sensorType = attrs.sensor_type || '';
 
@@ -215,6 +211,34 @@ export function discoverSoccerModels(hass, config = {}) {
   const baseState = baseEntity ? hass.states[baseEntity] : null;
   const teamName = config.team || baseState?.attributes?.team_name || baseState?.attributes?.team || '';
   const leagueName = baseState?.attributes?.league_id || baseState?.attributes?.league || '';
+
+  // The integration owns a single shared calendar per competition.
+  const hub = Object.entries(hass.states).filter(([, state]) => state?.attributes?.hub_domain === 'soccer_live_hub');
+  const selected = hub.find(([id, state]) => state.attributes.sensor_type === 'team_matches_mixed'
+    && (baseEntity ? id === baseEntity : !teamName || matchesTeamSensor(id, state.attributes, teamName)));
+  if (selected || (hub.length && !teamName && !baseEntity)) {
+    const attrs = selected?.[1].attributes;
+    const slugs = (attrs?.competitions || []).map(c => c.slug);
+    if (slugs.includes(attrs?.competition_code)) slugs.unshift(attrs.competition_code);
+    const find = type => {
+      const entries = hub.filter(([, st]) => st.attributes.sensor_type === type && (type !== 'match_day' ||
+        st.attributes.matches?.some(match => {
+          const info = resolveRoundInfo(match.season_info || '');
+          return info.key && !['round.group_stage', 'round.league_phase'].includes(info.key) && !info.isGeneric;
+        })));
+      if (!attrs) return entries[0]?.[0] || '';
+      for (const slug of slugs) {
+        const entry = entries.find(([, st]) => st.attributes.league_slug === slug);
+        if (entry) return entry[0];
+      }
+      return '';
+    };
+    models.match_model ||= selected?.[0] || '';
+    models.last_match_model ||= models.match_model;
+    models.standings_model ||= find('standings');
+    models.bracket_model ||= find('match_day');
+    return models;
+  }
 
   // Clean key for matching (e.g. 'feyenoord', 'fcporto', 'portugal', or 'ned_1')
   const cleanKey = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');

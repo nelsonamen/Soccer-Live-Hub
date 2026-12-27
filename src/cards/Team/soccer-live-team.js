@@ -17,7 +17,7 @@ import { displayCompetitionName, resolveCompetitionLogo, pickLeagueInfo } from '
 import { kickoffDurationParts } from '../shared-match-popup-model.js';
 import { pitchStyles } from '../shared-pitch.js';
 import { matchHasDetails, requestMatchDetails, updatedMatch } from '../shared-detail-loader.js';
-import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
+import { hubLiveEvents, claimLiveEvent, liveEventToast } from '../shared-live-event.js';
 import { renderPopupLineup, renderPopupSectionStyles, renderPopupTimeline } from '../shared-match-sections.js';
 import { teamMatchesName } from '../shared-match-result.js';
 import { localizeTeamName } from '../shared-localization.js';
@@ -41,10 +41,9 @@ import { resolveRoundInfo } from '../Bracket/bracket-model.js';
  * @property {boolean} _toastVisible - Toast visibility state
  *
  * @method render() - Renders the card with match info, stats, and popups
- * @method updated(changedProperties) - Handles property changes, loads weather data
+ * @method updated(changedProperties) - Handles property changes, refreshes match details
  * @method _getMatch(stateObj) - Extracts primary match from state attributes
  * @method _renderPopup() - Renders detailed match information popup
- * @method _loadWeather(venue) - Fetches and caches weather for stadium
  */
 class SoccerLiveTeamCard extends LitElement {
   static get properties() {
@@ -61,7 +60,6 @@ class SoccerLiveTeamCard extends LitElement {
       _toastMessage: { type: String },
       _toastVisible: { type: Boolean },
       _toastVariant: { type: String },
-      _weatherBadge: { type: Object },
       showEventToasts: { type: Boolean },
       myTeam: { type: String },
       showPreviousMatches: { type: Boolean },
@@ -80,7 +78,6 @@ class SoccerLiveTeamCard extends LitElement {
     this.setAttribute('data-score', scoreSize);
     this._isLoading = true;
     this._loadingStarted = Date.now();
-    this._lastWeatherVenue = null;
     this.showPopup = false;
     this.activeMatch = null;
     this.myTeam = (config.my_team || '').toLowerCase();
@@ -187,6 +184,7 @@ class SoccerLiveTeamCard extends LitElement {
 
   _subscribeToEvents() {
     if (!this.hass || !this.hass.connection) return;
+    if (this.hass.states?.[this._config?.entity]?.attributes?.hub_domain === 'soccer_live_hub') return;
     if (this._eventSubscriptionPromise || this._eventSubscriptions?.length) return;
 
     const generation = this._eventSubscriptionGeneration || 0;
@@ -569,6 +567,9 @@ class SoccerLiveTeamCard extends LitElement {
         return renderCardError('📡', this._t('ui.sensor_unavailable'), this._t('ui.sensor_unavailable_hint'), this._t('ui.restart_ha'));
       }
     }
+    if (attributes?.stale && attributes?.matches?.some(m => m.state === 'in')) {
+      return renderSyncStatusOrEmpty(attributes, k => this._t(k), () => '');
+    }
     if (stateObj && stateObj.state !== 'unavailable' && this._isLoading) {
       if (Date.now() - this._loadingStarted > 10000)
         return renderCardError('⏱', this._t('ui.loading_timeout'), `${this._t('ui.entity_not_responding')}: ${this._config.entity}`, this._t('ui.check_integration'));
@@ -680,7 +681,7 @@ class SoccerLiveTeamCard extends LitElement {
         ${this._config.hide_meta === true ? '' : renderMatchMeta(match, {
           lang: resolveLang(this.hass, this._config),
           t: k => this._t(k),
-              weatherBadge: (this._config.show_weather !== false) ? (this._weatherBadge || null) : null,
+              weatherBadge: (this._config.show_weather !== false) ? renderWeatherBadge(match.weather) : null,
           // In compact mode the centre already shows the kick-off, so don't
           // repeat the date in the meta row (#18).
           showDate: !showScore && !this.compact,
@@ -903,16 +904,19 @@ class SoccerLiveTeamCard extends LitElement {
         }
       }
     }
-    if (changedProperties.has('activeMatch') && this.activeMatch) {
-      this._loadWeather(this.activeMatch.venue, this.activeMatch.venue_lat, this.activeMatch.venue_lon, this.activeMatch.date_iso);
-    }
     // Subscribe to HA events on first hass (connectedCallback fires before hass is set)
     if (changedProperties.has('hass') && this.hass && !this._eventSubscriptions?.length) {
       this._subscribeToEvents();
     }
-    // Load weather for main match when hass updates + handle loading state
     if (changedProperties.has('hass') && this.hass && this._config) {
       const stateObj = this.hass.states[this._config.entity];
+      if (this.showEventToasts && stateObj?.attributes?.hub_domain === 'soccer_live_hub') {
+        const previous = changedProperties.get('hass')?.states?.[this._config.entity]?.attributes;
+        if (previous && !previous.stale && !stateObj.attributes.stale) {
+          const events = hubLiveEvents(this._pickFeaturedMatch(previous), this._pickFeaturedMatch(stateObj.attributes));
+          events.forEach(event => this._handleSoccerLiveEvent(event));
+        }
+      }
       if (this.activeMatch && stateObj?.attributes) {
         const fresh = updatedMatch(stateObj.attributes, this.activeMatch.event_id);
         if (fresh && fresh !== this.activeMatch) this.activeMatch = fresh;
@@ -920,12 +924,6 @@ class SoccerLiveTeamCard extends LitElement {
       if (stateObj && stateObj.state !== 'unavailable') {
         this._isLoading = false;
         OfflineCache.set(this._config.entity, stateObj.attributes);
-      }
-      if (stateObj && stateObj.attributes?.matches?.length) {
-        const match = this._pickFeaturedMatch(stateObj.attributes);
-        if (match && match.venue !== this._lastWeatherVenue) {
-          this._loadWeather(match.venue, match.venue_lat, match.venue_lon, match.date_iso);
-        }
       }
     }
   }
@@ -988,16 +986,6 @@ class SoccerLiveTeamCard extends LitElement {
     render(html``, this._popupPortal);
     this._popupPortal.remove();
     this._popupPortal = null;
-  }
-
-  async _loadWeather(venue, venue_lat = null, venue_lon = null, kickoffISO = null) {
-    this._lastWeatherVenue = venue;
-    try {
-      this._weatherBadge = await renderWeatherBadge(venue, this.hass, this._config, venue_lat, venue_lon, kickoffISO);
-      this.requestUpdate();
-    } catch (e) {
-      console.warn('Weather load failed:', e);
-    }
   }
 
   _renderPopup() {

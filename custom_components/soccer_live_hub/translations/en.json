@@ -1,0 +1,164 @@
+{
+  "config": {
+    "step": {
+      "follow": {
+        "title": "What would you like to follow?",
+        "menu_options": {
+          "select_competition_for_team": "Team",
+          "league": "Competition",
+          "manual_team": "Enter ESPN team ID",
+          "remove": "Remove a team or competition"
+        }
+      },
+      "select_competition_for_team": {
+        "title": "Competition",
+        "data": {
+          "competition_code": "Competition"
+        }
+      },
+      "league": {
+        "title": "Competition",
+        "data": {
+          "competition_code": "Competition"
+        }
+      },
+      "team": {
+        "title": "Team",
+        "data": {
+          "team_id": "Team"
+        }
+      },
+      "manual_team": {
+        "title": "Enter ESPN team ID",
+        "data": {
+          "manual_team_id": "ID ESPN",
+          "name": "Name"
+        }
+      },
+      "remove": {
+        "title": "Remove a team or competition",
+        "data": {
+          "selection": "Remove"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "invalid_id": "Enter a numeric ESPN ID."
+    },
+    "abort": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "no_results": "No results available.",
+      "already_configured": "Already configured. Use Configure to manage your selections."
+    }
+  },
+  "options": {
+    "step": {
+      "follow": {
+        "title": "What would you like to follow?",
+        "menu_options": {
+          "select_competition_for_team": "Team",
+          "league": "Competition",
+          "manual_team": "Enter ESPN team ID",
+          "remove": "Remove a team or competition"
+        }
+      },
+      "select_competition_for_team": {
+        "title": "Competition",
+        "data": {
+          "competition_code": "Competition"
+        }
+      },
+      "league": {
+        "title": "Competition",
+        "data": {
+          "competition_code": "Competition"
+        }
+      },
+      "team": {
+        "title": "Team",
+        "data": {
+          "team_id": "Team"
+        }
+      },
+      "manual_team": {
+        "title": "Enter ESPN team ID",
+        "data": {
+          "manual_team_id": "ID ESPN",
+          "name": "Name"
+        }
+      },
+      "remove": {
+        "title": "Remove a team or competition",
+        "data": {
+          "selection": "Remove"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "invalid_id": "Enter a numeric ESPN ID."
+    },
+    "abort": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "no_results": "No results available.",
+      "already_configured": "Already configured. Use Configure to manage your selections."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "team": {
+        "name": "{name}",
+        "state": {
+          "pre": "Scheduled",
+          "in": "Live",
+          "post": "Finished",
+          "ready": "Available",
+          "empty": "No data",
+          "stale": "Outdated"
+        }
+      },
+      "calendar": {
+        "name": "{name} matches",
+        "state": {
+          "pre": "Scheduled",
+          "in": "Live",
+          "post": "Finished",
+          "ready": "Available",
+          "empty": "No data",
+          "stale": "Outdated"
+        }
+      },
+      "table": {
+        "name": "{name} standings",
+        "state": {
+          "pre": "Scheduled",
+          "in": "Live",
+          "post": "Finished",
+          "ready": "Available",
+          "empty": "No data",
+          "stale": "Outdated"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not retrieve data from ESPN. Try again later."
+    },
+    "unknown_match": {
+      "message": "Unknown match."
+    }
+  },
+  "services": {
+    "get_match_details": {
+      "name": "Get match details",
+      "description": "Get ESPN details for a tracked match.",
+      "fields": {
+        "match_id": {
+          "name": "ESPN match ID"
+        }
+      }
+    }
+  }
+}

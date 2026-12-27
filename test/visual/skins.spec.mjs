@@ -760,3 +760,25 @@ test('live score advances while visible and catches up when reopening an inactiv
   await expect(tabs.getByRole('button', { name: 'Live', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });
+
+test('Hub resolves team sensors after configuration in tabs and stack', async ({page}) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    const target = document.querySelector('#target');
+    target.replaceChildren();
+    for (const layout of ['tabs','stack']) {
+      const hub = document.createElement('soccer-live-hub');
+      hub.setConfig({type:'custom:soccer-live-hub',layout,team:'FC Porto',modules:[{id:'one',type:'team'}]});
+      target.appendChild(hub);
+      const attrs = window.__previewHass.states['sensor.preview_team'].attributes;
+      hub.hass = {...window.__previewHass, states:{'sensor.renamed':{state:'pre',attributes:{
+        ...attrs,hub_domain:'soccer_live_hub',sensor_type:'team_matches_mixed',team_name:'FC Porto',
+        matches:[{...attrs.matches[0],home_team:'FC Porto',away_team:'Nacional'}]
+      }}}};
+    }
+  });
+  const teams = page.locator('#target soccer-live-team');
+  await expect(teams).toHaveCount(2);
+  for (const team of await teams.all()) await expect(team.locator('ha-card')).toContainText('Nacional');
+  expect(errors).toEqual([]);
+});

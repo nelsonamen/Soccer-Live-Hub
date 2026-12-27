@@ -38,7 +38,7 @@ modules:
 # Standalone knockout tree with an explicit schedule and group tables.
 type: custom:soccer-live-hub
 card_type: bracket
-entity: sensor.example_bracket
+entity: sensor.example_competition_matches
 matches_entity: sensor.example_competition_matches
 groups_entity: sensor.example_competition_standings
 style: tree

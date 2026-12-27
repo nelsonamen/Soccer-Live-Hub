@@ -1,0 +1,1 @@
+"""Soccer Live Hub tests."""

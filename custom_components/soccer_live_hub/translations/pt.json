@@ -1,0 +1,164 @@
+{
+  "config": {
+    "step": {
+      "follow": {
+        "title": "O que pretende acompanhar?",
+        "menu_options": {
+          "select_competition_for_team": "Equipa",
+          "league": "Competição",
+          "manual_team": "Introduzir ID da equipa na ESPN",
+          "remove": "Remover equipa ou competição"
+        }
+      },
+      "select_competition_for_team": {
+        "title": "Competição",
+        "data": {
+          "competition_code": "Competição"
+        }
+      },
+      "league": {
+        "title": "Competição",
+        "data": {
+          "competition_code": "Competição"
+        }
+      },
+      "team": {
+        "title": "Equipa",
+        "data": {
+          "team_id": "Equipa"
+        }
+      },
+      "manual_team": {
+        "title": "Introduzir ID da equipa na ESPN",
+        "data": {
+          "manual_team_id": "ID ESPN",
+          "name": "Nome"
+        }
+      },
+      "remove": {
+        "title": "Remover equipa ou competição",
+        "data": {
+          "selection": "Remover"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
+      "invalid_id": "Introduza um ID numérico da ESPN."
+    },
+    "abort": {
+      "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
+      "no_results": "Sem resultados disponíveis.",
+      "already_configured": "Já configurado. Utilize Configurar para gerir as suas escolhas."
+    }
+  },
+  "options": {
+    "step": {
+      "follow": {
+        "title": "O que pretende acompanhar?",
+        "menu_options": {
+          "select_competition_for_team": "Equipa",
+          "league": "Competição",
+          "manual_team": "Introduzir ID da equipa na ESPN",
+          "remove": "Remover equipa ou competição"
+        }
+      },
+      "select_competition_for_team": {
+        "title": "Competição",
+        "data": {
+          "competition_code": "Competição"
+        }
+      },
+      "league": {
+        "title": "Competição",
+        "data": {
+          "competition_code": "Competição"
+        }
+      },
+      "team": {
+        "title": "Equipa",
+        "data": {
+          "team_id": "Equipa"
+        }
+      },
+      "manual_team": {
+        "title": "Introduzir ID da equipa na ESPN",
+        "data": {
+          "manual_team_id": "ID ESPN",
+          "name": "Nome"
+        }
+      },
+      "remove": {
+        "title": "Remover equipa ou competição",
+        "data": {
+          "selection": "Remover"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
+      "invalid_id": "Introduza um ID numérico da ESPN."
+    },
+    "abort": {
+      "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
+      "no_results": "Sem resultados disponíveis.",
+      "already_configured": "Já configurado. Utilize Configurar para gerir as suas escolhas."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "team": {
+        "name": "{name}",
+        "state": {
+          "pre": "Agendado",
+          "in": "Em direto",
+          "post": "Terminado",
+          "ready": "Disponível",
+          "empty": "Sem dados",
+          "stale": "Desatualizado"
+        }
+      },
+      "calendar": {
+        "name": "Jogos de {name}",
+        "state": {
+          "pre": "Agendado",
+          "in": "Em direto",
+          "post": "Terminado",
+          "ready": "Disponível",
+          "empty": "Sem dados",
+          "stale": "Desatualizado"
+        }
+      },
+      "table": {
+        "name": "Classificação de {name}",
+        "state": {
+          "pre": "Agendado",
+          "in": "Em direto",
+          "post": "Terminado",
+          "ready": "Disponível",
+          "empty": "Sem dados",
+          "stale": "Desatualizado"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Não foi possível obter dados da ESPN. Tente novamente mais tarde."
+    },
+    "unknown_match": {
+      "message": "Jogo desconhecido."
+    }
+  },
+  "services": {
+    "get_match_details": {
+      "name": "Obter detalhes do jogo",
+      "description": "Obtém os detalhes de um jogo acompanhado na ESPN.",
+      "fields": {
+        "match_id": {
+          "name": "ID do jogo na ESPN"
+        }
+      }
+    }
+  }
+}

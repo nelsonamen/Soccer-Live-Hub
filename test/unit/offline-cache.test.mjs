@@ -45,16 +45,16 @@ test('clear allows unchanged data to be cached again', () => {
 
 test('pruning removes expired, malformed and excess entries', () => {
   localStorage.setItem(
-    'soccer_live_cache_expired',
+    'soccer_live_hub_cache_expired',
     JSON.stringify({ timestamp: Date.now() - 25 * 60 * 60 * 1000, data: {} }),
   );
-  localStorage.setItem('soccer_live_cache_broken', '{');
+  localStorage.setItem('soccer_live_hub_cache_broken', '{');
   for (let index = 0; index < 55; index += 1) {
     OfflineCache.set(`sensor.team_${index}`, { index });
   }
 
-  assert.equal(localStorage.getItem('soccer_live_cache_expired'), null);
-  assert.equal(localStorage.getItem('soccer_live_cache_broken'), null);
+  assert.equal(localStorage.getItem('soccer_live_hub_cache_expired'), null);
+  assert.equal(localStorage.getItem('soccer_live_hub_cache_broken'), null);
   assert.ok(localStorage.length <= 50);
 });
 

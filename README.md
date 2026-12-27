@@ -5,7 +5,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-Donate-yellow.svg)](https://www.buymeacoffee.com/nelsonamen)
 
-A clean, modular, and fast Home Assistant Lovelace card for tracking live football matches, standings, results, and team form.
+A Home Assistant integration and dashboard card for football. One installation includes the ESPN client, sensors, visual editor and all six dashboard modules.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/nelsonamen/Soccer-Live-Hub/main/images/card-preview.png" alt="Soccer Live Hub Preview" width="350">
@@ -22,7 +22,7 @@ A clean, modular, and fast Home Assistant Lovelace card for tracking live footba
   - **Level 3 (Modules)**: Switch between the six modules listed below.
 - **Visual UI Editor**: Configure everything directly in the Home Assistant dashboard editor with live preview synchronization and module options.
 - **Dynamic Team Watermark**: Subtle crest background in the card header.
-- **Multilingual**: Supports English, Português, Español, Français, Deutsch, Italiano, and Nederlands.
+- English and European Portuguese follow your Home Assistant language, with English as fallback.
 
 ---
 
@@ -41,28 +41,43 @@ A clean, modular, and fast Home Assistant Lovelace card for tracking live footba
 
 ## Installation
 
-### HACS (Recommended)
+Version 4 requires Home Assistant 2026.6 or newer. This branch is for testing
+until the first integration release is published. Earlier releases are dashboard plugins.
 
-1. Open **HACS** in Home Assistant > **Frontend**.
-2. Click the top-right menu (3 dots) > **Custom repositories**.
-3. Add `https://github.com/nelsonamen/Soccer-Live-Hub` as a **Dashboard** repository.
-4. Search for **Soccer Live Hub** and click **Download**.
-5. Refresh your browser (`Ctrl + F5`).
+1. In HACS, add `https://github.com/nelsonamen/Soccer-Live-Hub` as a custom **Integration** repository.
+2. Download **Soccer Live Hub** and restart Home Assistant.
+3. Under **Settings → Devices & services → Add integration**, select **Soccer Live Hub**.
+4. Choose **Team**, then a competition and a team. You can also enter a numeric ESPN ID
+   or follow a competition on its own. Use **Configure** to add or remove selections.
+5. Refresh the browser and add **Soccer Live Hub** to your dashboard. The integration
+   registers the JavaScript module automatically, including for YAML dashboards.
 
-### Manual
+For manual testing copy `custom_components/soccer_live_hub` from this branch
+to `<config>/custom_components/soccer_live_hub` and follow steps 3–5 after restarting.
+A single HACS update installs both the backend and the matching card.
 
-1. Download `dist/soccer-live-hub.bundle.js` from the [latest release](https://github.com/nelsonamen/Soccer-Live-Hub/releases).
-2. Copy the file to `<config>/www/soccer-live-hub.bundle.js`.
-3. Add `/local/soccer-live-hub.bundle.js` as a **JavaScript Module** under **Settings** > **Dashboards** > **Resources**.
+### Migration from 3.x
 
----
+Back up dashboard YAML and record existing resource URLs and entity IDs first.
+Remove the old Hub dashboard resource before loading the bundled card. HACS may
+require removing the old Dashboard installation and re-adding this repository
+in the Integration category. Keep dashboard configurations. The card type,
+modules, skins and explicit entity choices remain valid. Recreate team and league
+selections in the new integration. Select the corresponding new entities in each
+module, including any explicit calendar and group overrides. The old `soccer_live`
+integration can coexist during verification. No existing configuration is rewritten.
+To roll back, unload the new integration and restore the old plugin, resource and YAML.
 
-## Requirements
+### Data coverage
 
-Requires sensor entities provided by:
-- [Soccer Live Integration](https://github.com/rononline/soccerlive) by [@rononline](https://github.com/rononline)
-
----
+No API key or separate data integration is required. ESPN schedules include
+past and upcoming matches. Standings and calendars are shared by competition.
+Details are loaded on demand, with automatic updates for tracked live games.
+Typical polling ranges from 25 seconds during play to three hours when idle.
+ESPN endpoints can change. Coverage of national cups, lineups, events and
+weather varies. Missing details are not filled from other providers.
+The Portuguese League Cup and Super Cup have no confirmed coverage.
+See [credits](NOTICE.md).
 
 ## Configuration (UI Editor)
 
@@ -85,8 +100,7 @@ See [CARDS.yaml](CARDS.yaml) for a complete Hub configuration and standalone exa
 Replace the example entity IDs with those in your Home Assistant installation.
 When several sensors represent the same club, select the intended entity explicitly.
 
-For knockout competitions, use the bracket entity with the competition calendar.
-If there is no bracket sensor, select the competition's all-matches sensor directly.
+For knockout competitions, select the competition calendar as the bracket module's entity.
 A unique match-day sensor from the same integration entry can supply missing fixture
 metadata and head-to-head results. Set `matches_entity` explicitly when ambiguous.
 If the provider omits shootout scores, qualification may be inferred from the next
@@ -103,6 +117,9 @@ Use Node.js 24 and run `npm ci`, `npm run build`, `npm test` and
 `npm run smoke:preview`. Install Chromium with `npx playwright install chromium`
 before running `npm run test:visual`. Open [the local preview](docs/preview.html)
 after building to inspect all six modules with sample data.
+
+Run `python -m pytest test/backend` with aiohttp and pytest for offline backend tests.
+The Linux CI job also runs the Home Assistant lifecycle test.
 
 ## Support
 

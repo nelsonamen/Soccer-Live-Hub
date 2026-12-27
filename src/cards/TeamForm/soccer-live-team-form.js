@@ -166,7 +166,7 @@ class SoccerLiveTeamFormCard extends LitElement {
         <div class="section">
           <div class="section-label">${this._t('team.form_trend')} (${results.length})</div>
           <div class="form-dots">
-            ${results.map(r => html`<span class="dot ${r.r.toLowerCase()}" title="${r.m.home_team} ${scoreText(r.m.home_score, '-')}-${scoreText(r.m.away_score, '-')} ${r.m.away_team}">${r.r}</span>`)}
+            ${results.map(r => html`<span class="dot ${r.r.toLowerCase()}" title="${r.m.home_team} ${scoreText(r.m.home_score, '-')}-${scoreText(r.m.away_score, '-')} ${r.m.away_team}">${this._t('form.' + r.r)}</span>`)}
           </div>
           <div class="wdl-row">
             <span class="wdl w">${wins}${this._t('col.wins')}</span>
@@ -232,7 +232,7 @@ class SoccerLiveTeamFormCard extends LitElement {
                 <span class="pm-score ${res === 'W' ? 'tracked-win' : res === 'L' ? 'tracked-loss' : 'draw'}">${Number.isFinite(hs) ? hs : '?'}-${Number.isFinite(as_) ? as_ : '?'}</span>
                 <span class="pm-team right ${!isHome ? 'tracked' : ''}">${m.away_abbrev || m.away_team || '?'}</span>
                 <img class="pm-logo" src="${m.away_logo || ''}" alt="" @error=${e => e.target.style.display='none'}>
-                ${res ? html`<span class="pm-res ${res.toLowerCase()}">${res}</span>` : ''}
+                ${res ? html`<span class="pm-res ${res.toLowerCase()}">${this._t('form.' + res)}</span>` : ''}
               </div>
             `;
           })}
