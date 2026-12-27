@@ -100,26 +100,27 @@ async def competition(client, slug, meta, ttl, previous):
     result = {"calendar:" + slug: calendar}
     phase = (meta.get("season") or {}).get("type")
     no_table = isinstance(phase, dict) and phase.get("hasStandings") is False
-    phase = season.get("type")
-    if not no_table or (isinstance(phase, dict) and phase.get("hasStandings")):
-        try:
-            data = await client.get(
-                TABLE + slug + "/standings", max(90, min(10800, ttl))
-            )
-            table_season = data.get("season") or {}
-            if isinstance(table_season, dict) and str(
-                table_season.get("year", year)
-            ) != str(year):
-                raise Unavailable
-            groups = standings(data)
-            if groups:
-                result["table:" + slug] = {
-                    **common,
-                    "sensor_type": "standings",
-                    "standings_groups": groups,
-                }
-        except Unavailable:
-            calendar["table_error"] = True
+    # hasStandings describes the current stage. Group tables can remain
+    # available after a tournament advances into the knockout rounds.
+    table_ttl = 21600 if no_table else max(90, min(10800, ttl))
+    try:
+        data = await client.get(
+            TABLE + slug + "/standings", table_ttl
+        )
+        table_season = data.get("season") or {}
+        if isinstance(table_season, dict) and str(
+            table_season.get("year", year)
+        ) != str(year):
+            raise Unavailable
+        groups = standings(data)
+        if groups:
+            result["table:" + slug] = {
+                **common,
+                "sensor_type": "standings",
+                "standings_groups": groups,
+            }
+    except Unavailable:
+        calendar["table_error"] = True
     return result
 
 

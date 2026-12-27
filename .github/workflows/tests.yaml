@@ -38,4 +38,5 @@ jobs:
         with:
           python-version: '3.14'
       - run: python -m pip install pytest-homeassistant-custom-component==0.13.375 habluetooth==7.1.2 home-assistant-frontend==20260930.5
-      - run: python -m pytest -q test/backend test/homeassistant
+      - run: PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q test/backend
+      - run: python -m pytest --asyncio-mode=auto -q test/homeassistant

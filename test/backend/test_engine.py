@@ -102,6 +102,8 @@ class Sample:
         return {"leagues": [{"slug": slug, "season": SEASON}], "events": [event]}
 
     async def get(self, url, ttl):
+        if CUP in url:
+            return {"children": []}
         self.tables.append(url)
         return table()
 
@@ -246,3 +248,11 @@ def test_rollover_removes_old_competition():
     snapshot, _ = asyncio.run(Engine(NewSeason()).refresh({"teams": [PORTO]}))
     assert "calendar:" + CUP not in snapshot
     assert [c["slug"] for c in snapshot["team:437"]["competitions"]] == ["por.1"]
+
+def test_group_standings_remain_available_in_knockout_stage():
+    class GroupStage(Sample):
+        async def catalog(self):
+            return {"uefa.nations": {"season": {"type": {"hasStandings": False}}}}
+
+    data, _ = asyncio.run(Engine(GroupStage()).refresh({"leagues": ["uefa.nations"]}))
+    assert data["table:uefa.nations"]["standings_groups"]

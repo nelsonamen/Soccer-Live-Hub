@@ -2,6 +2,7 @@
 
 ## v4.0.0
 
+- Retain group standings during knockout stages and scope team modules by ESPN league slug.
 - Package the ESPN integration and the six existing dashboard modules together.
 - Discover competitions, share schedules and standings, and load match details on demand.
 - Support English and European Portuguese. See README for the HACS category migration.

@@ -49,3 +49,15 @@ test('ESPN kickoff timestamps are formatted in both languages', () => {
     assert.doesNotMatch(formatMatchDate('2026-12-28T20:45Z',lang),/T20|Z/);
   }
 });
+
+import { blendHassSources } from '../../src/cards/shared-source-blend.js';
+
+test('individual modules can scope a shared team calendar without mutating it', () => {
+  const league = {league_slug:'por.1',state:'pre',event_id:'1'};
+  const cup = {league_slug:'uefa.champions',state:'pre',event_id:'2'};
+  const hass = {states:{'sensor.team':state('team_matches_mixed','',{matches:[league,cup],previous_matches:[{...league,state:'post'}]})}};
+  const scoped = blendHassSources(hass,{entity:'sensor.team',league_slug:'uefa.champions'}).states['sensor.team'].attributes;
+  assert.deepEqual(scoped.matches.map(m=>m.event_id),['2']);
+  assert.equal(scoped.previous_matches.length,0);
+  assert.equal(hass.states['sensor.team'].attributes.matches.length,2);
+});

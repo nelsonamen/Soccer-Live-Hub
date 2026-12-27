@@ -347,6 +347,16 @@ export function blendHassSources(hass, config) {
     .filter(id => id && id !== primaryId && hass?.states?.[id]);
 
   let attributes = primary?.attributes ? normalizeAttributes(primary.attributes) : {};
+  if (config?.league_slug && attributes.hub_domain === 'soccer_live_hub' && attributes.sensor_type === 'team_matches_mixed') {
+    const onlyLeague = m => m.league_slug === config.league_slug;
+    const previous = (attributes.previous_matches || []).filter(onlyLeague);
+    const upcoming = (attributes.matches || []).filter(m => onlyLeague(m) && m.state !== 'post');
+    attributes = {
+      ...attributes, matches: upcoming.length ? upcoming : previous.slice(0, 1),
+      previous_matches: previous, upcoming_matches: upcoming.slice(1),
+      next_match: upcoming[0] || null, competition_code: config.league_slug,
+    };
+  }
   if (secondaryIds.length && primary) {
     attributes = secondaryIds.reduce(
       (current, id) => blendAttributes(current, hass.states[id].attributes),
