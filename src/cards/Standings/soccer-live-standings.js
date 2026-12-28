@@ -128,15 +128,10 @@ class SoccerLiveStandingsCard extends LitElement {
       hass: {},
       _config: {},
       _view: {},
-      maxTeamsVisible: { type: Number },
       selectedGroup: { type: String },
       showEventToasts: { type: Boolean },
       highlightTeam: { type: String },
-      showStats: { type: Boolean },
       showGoalsFor: { type: Boolean },
-      compactMode: { type: Boolean },
-      compactTop: { type: Number },
-      compactBottom: { type: Number },
       _eventSubscriptions: { type: Array },
       _toastMessage: { type: String },
       _toastVisible: { type: Boolean },
@@ -152,15 +147,10 @@ class SoccerLiveStandingsCard extends LitElement {
         this._config?.initial_view !== config.initial_view) this._view = config.initial_view;
     this._config = config;
     applySkin(this, config);
-    this.maxTeamsVisible = config.max_teams_visible ? config.max_teams_visible : 10;
     this.selectedGroup = config.selected_group || '';
     this.showEventToasts = config.show_event_toasts === true;
     this.highlightTeam = config.highlight === false ? '' : (config.highlight_team || config.my_team || '').toLowerCase();
-    this.showStats = config.show_stats !== false;
     this.showGoalsFor = config.show_goals_for === true;
-    this.compactMode = config.compact_mode === true;
-    this.compactTop = parseInt(config.compact_top) || 5;
-    this.compactBottom = parseInt(config.compact_bottom) || 3;
     this._toastMessage = '';
     this._toastVisible = false;
     this._toastVariant = 'goal';
@@ -274,7 +264,6 @@ class SoccerLiveStandingsCard extends LitElement {
   static getStubConfig() {
     return {
       entity: "sensor.soccer_live_standings_",
-      max_teams_visible: 10,
       selected_group: '',
       show_event_toasts: false,
     };
@@ -461,17 +450,6 @@ class SoccerLiveStandingsCard extends LitElement {
       const syncState = renderSyncStatus(stateObj.attributes.sync_status, (k) => this._t(k));
       if (syncState) return syncState;
     }
-    const maxVisible = Math.min(this.maxTeamsVisible, total);
-    const tableHeight = maxVisible * 48 + 50;
-
-    const allRows = showAllGroups ? sortedGroups.flatMap(g => g.standings) : filteredStandings;
-
-    // Seizoenstotalen
-    const totalGames = Math.round(
-      allRows.reduce((s, t) => s + (parseInt(t.games_played) || 0), 0) / 2
-    );
-    const totalGoals = allRows.reduce((s, t) => s + (parseInt(t.goals_for) || 0), 0);
-
     // Controleer of ergens in het toernooi al gespeeld is (WK: andere groepen kunnen al lopen)
     const anyGroupHasGames = (stateObj.attributes.standings_groups || [])
       .some(g => (g.standings || []).some(t => (parseInt(t.games_played) || 0) > 0));
@@ -496,19 +474,7 @@ class SoccerLiveStandingsCard extends LitElement {
 
         ${showAllGroups
           ? this._renderGroupsGrid(sortedGroups)
-          : html`
-            <div class="table-wrap" style="max-height: ${tableHeight}px;">
-              ${this._renderFullTable(filteredStandings, total, standingsGroup?.name)}
-            </div>
-          `}
-
-        ${this.showStats && totalGames > 0 ? html`
-          <div class="season-stats">
-            <span>${totalGames} ${this._t('standings.stats').split('·')[0].trim()}</span>
-            <span class="stats-dot">·</span>
-            <span>${totalGoals} ${this._t('standings.goals')}</span>
-          </div>
-        ` : ''}
+          : this._renderFullTable(filteredStandings, total, standingsGroup?.name)}
 
         ${this._renderLegend(standingsGroup, filteredStandings)}
       </ha-card>
@@ -516,20 +482,6 @@ class SoccerLiveStandingsCard extends LitElement {
   }
 
   _renderFullTable(standings, total, groupName) {
-    // Compact mode: toon alleen top N + bottom N met separator
-    let rows = standings;
-    if (this.compactMode && total > this.compactTop + this.compactBottom) {
-      const top = standings.slice(0, this.compactTop);
-      const bottom = standings.slice(total - this.compactBottom);
-      const hiddenCount = total - this.compactTop - this.compactBottom;
-      // Voeg uitgelicht team toe als het in de verborgen zone zit
-      const hiddenHighlight = this.highlightTeam
-        ? standings.slice(this.compactTop, total - this.compactBottom)
-            .find(t => teamMatchesName(t.team_name, this.highlightTeam))
-        : null;
-      rows = [...top, ...(hiddenHighlight ? [hiddenHighlight] : []), { _separator: true, hiddenCount }, ...bottom];
-    }
-
     return html`
       <table class="standings-table">
         <thead>
@@ -545,13 +497,7 @@ class SoccerLiveStandingsCard extends LitElement {
           </tr>
         </thead>
         <tbody>
-          ${rows.map(team => {
-            if (team._separator) return html`
-              <tr class="separator-row">
-                <td colspan="8">
-                  <span class="separator-dots">· · · ${team.hiddenCount} ${this._t('standings.compact_hidden')} · · ·</span>
-                </td>
-              </tr>`;
+          ${standings.map(team => {
             const isHighlighted = this.highlightTeam && teamMatchesName(team.team_name, this.highlightTeam);
             const num = (v) => {
               if (v === null || v === undefined || v === '') return null;
@@ -573,53 +519,13 @@ class SoccerLiveStandingsCard extends LitElement {
                   ${team.team_logo && team.team_logo !== 'N/A' ? html`<img src="${team.team_logo}" alt="" />` : ''}
                   <div class="tname-group">
                     <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}${this._form(team)}</button>
-                    ${this.showGoalsFor && team.goals_for && parseInt(team.goals_for) >= 0 ? html`<span class="goals-for-hint">⚽ ${team.goals_for}</span>` : ''}
+                    ${this.showGoalsFor && parseInt(team.goals_for, 10) >= 0 ? html`<span class="goals-for-hint">⚽ ${team.goals_for}</span>` : ''}
                   </div>
                 </td>
                 <td>${played ?? '-'}</td>
                 <td>${w ?? '-'}</td>
                 <td>${d ?? '-'}</td>
                 <td>${l ?? '-'}</td>
-                <td class="${gdClass}">${gdLabel}</td>
-                <td class="points-cell">${team.points ?? '-'}</td>
-              </tr>
-            `;
-          })}
-        </tbody>
-      </table>
-    `;
-  }
-
-  _renderCompactTable(standings, total, groupName) {
-    return html`
-      <table class="standings-table compact">
-        <thead>
-          <tr>
-            <th>${this._t('col.pos')}</th>
-            <th class="team-col">${this._t('col.team')}</th>
-            <th>${this._t('col.gd')}</th>
-            <th>${this._t('col.points')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${standings.map(team => {
-            const num = (v) => {
-              if (v === null || v === undefined || v === '') return null;
-              const n = parseInt(String(v).replace('+', ''), 10);
-              return isNaN(n) ? null : n;
-            };
-            const gd = num(team.goal_difference);
-            const gdClass = gd === null ? '' : (gd > 0 ? 'gd-pos' : (gd < 0 ? 'gd-neg' : ''));
-            const gdLabel = gd === null ? '-' : (gd > 0 ? `+${gd}` : `${gd}`);
-            const isHighlighted = this.highlightTeam && teamMatchesName(team.team_name, this.highlightTeam);
-            const displayTeam = this._teamLabel(team.team_name);
-            return html`
-              <tr @click=${() => this._teamDialog.open(team, groupName)} class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
-                <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
-                <td class="team-cell">
-                  ${team.team_logo && team.team_logo !== 'N/A' ? html`<img src="${team.team_logo}" alt="" />` : ''}
-                  <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}${this._form(team)}</button>
-                </td>
                 <td class="${gdClass}">${gdLabel}</td>
                 <td class="points-cell">${team.points ?? '-'}</td>
               </tr>
@@ -687,7 +593,7 @@ class SoccerLiveStandingsCard extends LitElement {
                 <span>${this._groupLabel(g.name, standingsGroups.length)}</span>
                 ${notStarted ? html`<span class="group-pending-badge">${this._t('hero.not_started')}</span>` : ''}
               </div>
-              ${this._renderCompactTable(sorted, sorted.length, g.name)}
+              ${this._renderFullTable(sorted, sorted.length, g.name)}
             </div>
           `;
         })}
@@ -712,9 +618,6 @@ class SoccerLiveStandingsCard extends LitElement {
         color: var(--cl-text-2);
       }
 
-      .table-wrap {
-        overflow-y: auto;
-      }
       .standings-table {
         width: 100%;
         border-collapse: separate;
@@ -769,20 +672,6 @@ class SoccerLiveStandingsCard extends LitElement {
       .preseason-icon { font-size: 16px; }
 
       .standings-table tbody td:first-child { padding-left: 14px; text-align: left; }
-      .season-stats {
-        display: flex; align-items: center; gap: 8px;
-        padding: 8px 16px;
-        font-size: 11px; font-weight: 600;
-        color: var(--cl-text-2);
-        border-top: 1px solid var(--cl-divider);
-        justify-content: center;
-      }
-      .stats-dot { opacity: 0.5; }
-      .separator-row td { padding: 6px 0; text-align: center; border: none; }
-      .separator-dots {
-        font-size: 10px; font-weight: 700;
-        color: var(--cl-text-2); letter-spacing: 0.1em; opacity: 0.6;
-      }
       .tname-group { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
       .goals-for-hint {
         font-size: 9px; font-weight: 600;
@@ -858,9 +747,8 @@ class SoccerLiveStandingsCard extends LitElement {
         font-weight: 700;
         font-size: 13px;
         letter-spacing: -0.01em;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        white-space: normal;
+        overflow-wrap: anywhere;
       }
       .points-cell {
         font-weight: 900 !important;
@@ -871,11 +759,13 @@ class SoccerLiveStandingsCard extends LitElement {
 
       .groups-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr));
         gap: 12px;
         padding: 12px;
       }
       .group-cell {
+        container-type: inline-size;
+        min-width: 0;
         background: transparent;
         border: none;
         border-radius: 0;
@@ -917,35 +807,6 @@ class SoccerLiveStandingsCard extends LitElement {
         border-left-color: var(--cl-divider);
         opacity: 0.92;
       }
-      .standings-table.compact {
-        font-size: 12px;
-      }
-      .standings-table.compact thead th {
-        padding: 8px 4px;
-        font-size: 9px;
-        letter-spacing: 0.08em;
-      }
-      .standings-table.compact tbody td {
-        padding: 7px 4px;
-        font-size: 12px;
-      }
-      .standings-table.compact .rank-num {
-        width: 20px; height: 20px;
-        font-size: 10px;
-        border-radius: 6px;
-      }
-      .standings-table.compact .team-cell { gap: 7px; }
-      .standings-table.compact .team-cell img {
-        width: 18px; height: 18px;
-      }
-      .standings-table.compact .team-cell .tname {
-        font-size: 12px;
-        font-weight: 700;
-      }
-      .standings-table.compact .points-cell {
-        font-size: 13px !important;
-      }
-
       .legend {
         display: flex; flex-wrap: wrap;
         gap: 12px;
@@ -1022,13 +883,17 @@ class SoccerLiveStandingsCard extends LitElement {
       .recent-form .W{background:#10ac75}.recent-form .L{background:#ea5761}
       .standings-table .team-cell .team-link{height:auto;white-space:normal;line-height:1.26;max-width:none;overflow-wrap:anywhere;text-align:left}
       .standings-table tr:has(.team-link):hover{background:var(--cl-divider)}
-      .groups-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
       :host{container-type:inline-size}
       @container(max-width:480px){
         .standings-table td,.standings-table th{padding:8px 3px!important;font-size:11.5px!important}
         .standings-table .team-cell .team-link{font-size:12px!important}.team-cell{gap:5px!important;min-width:0!important}
         .rank-cell,.rank-num{min-width:14px!important;width:17px!important}
         .standings-table .team-cell img{width:19px!important;height:19px!important}
+      }
+      @container(max-width:320px){
+        .standings-table td,.standings-table th{padding:7px 2px!important;letter-spacing:normal}
+        .standings-table .team-cell .team-link{font-size:11px!important}
+        .recent-form{gap:2px}.recent-form i{width:5px;height:5px}
       }
     `];
   }

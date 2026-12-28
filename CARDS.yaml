@@ -22,7 +22,9 @@ modules:
     team: FC Porto
     league_slug: por.1
     category: Primeira Liga
+    highlight: true
     show_form: true
+    show_goals_for: false
   - id: cup_games
     type: team
     entity: sensor.example_team_matches

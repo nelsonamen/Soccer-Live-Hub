@@ -17,6 +17,11 @@ export function matchCount(config, direction) {
 }
 
 const standardTitles = /^(?:próximo jogo(?:\s*\/\s*em direto)?|next match(?:\s*\/\s*live)?|last match|último jogo|forma da equipa|team form|mini (?:classificação|standings)|classificação|standings|jogos|matches|eliminatórias(?:\s*\/\s*taça)?|chave|bracket(?:\s*\/\s*cups)?|corrida da classificação|competition race)$/i;
+export function standingsOptions(config) {
+  const {max_teams_visible, compact_mode, compact_top, compact_bottom, show_stats, ...options} = config;
+  return options;
+}
+
 const obsolete = [
   'standings_view', 'show_previous_matches', 'show_weather', 'hide_meta',
   'show_form_trend', 'bracket_style', 'show_next_match', 'form_length',
@@ -25,11 +30,11 @@ const obsolete = [
 function migrate(original, index, config) {
   const raw = String(original.type || 'team').replace(/^(?:custom:)?soccer-live-/, '');
   const type = normalizeCardType(raw);
-  const mod = { ...original, type, id: original.id || 'module_' + index };
+  const options = type === 'standings' ? standingsOptions(original) : original;
+  const mod = { ...options, type, id: original.id || 'module_' + index };
   if (standardTitles.test(mod.title?.trim?.() || '') || mod.title === raw) delete mod.title;
   if (raw === 'race' || raw === 'mini-standings') {
     if (mod.default_group) mod.selected_group ||= mod.default_group;
-    if (Number(mod.max_rows) > 0) mod.max_teams_visible ??= Number(mod.max_rows);
     delete mod.max_rows;
     delete mod.default_group;
     delete mod.hide_stats;
@@ -81,16 +86,13 @@ export function normalizeHubConfig(config = {}) {
     const other = primary === item ? found : item;
     const mod = { ...other.mod, ...primary.mod };
     if (primary.raw !== 'bracket') delete mod.initial_view;
-    if (primary.raw === 'standings' && ['mini-standings','race'].includes(other.raw)) {
-      // A miniature table's row limit and default group must not shrink a full table.
-      for (const key of ['selected_group','max_teams_visible']) {
-        if (!(key in primary.mod)) delete mod[key];
-      }
-    }
+    if (primary.raw === 'standings' && ['mini-standings','race'].includes(other.raw)
+        && !('selected_group' in primary.mod)) delete mod.selected_group;
     Object.assign(found, primary, {mod});
   }
   for (const key of obsolete) delete rest[key];
-  return { ...rest, modules: entries.map(entry => entry.mod) };
+  const options = card_type && normalizeCardType(card_type) === 'standings' ? standingsOptions(rest) : rest;
+  return { ...options, modules: entries.map(entry => entry.mod) };
 }
 
 

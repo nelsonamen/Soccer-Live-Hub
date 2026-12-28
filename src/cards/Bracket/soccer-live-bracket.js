@@ -3,6 +3,7 @@ import { t, resolveLang, parseMatchDate } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { soccerCardShellStyles } from "../card-shell.js";
 import { scoreText } from '../shared-score.js';
+import { matchRow, matchRowStyles } from '../shared-match-row.js';
 import { MatchDialog } from '../shared-match-dialog.js';
 import { matchHasDetails } from '../shared-detail-loader.js';
 import { matchTimestamp } from '../shared-match-order.js';
@@ -24,7 +25,6 @@ import {
 class SoccerLiveRounds extends LitElement {
   _dialog = new MatchDialog(this);
   static properties = { hass:{}, config:{}, view:{}, schedule:{type:Boolean}, _schedFilter:{}, _round:{} };
-  _schedFilter = 'auto';
 
   disconnectedCallback() {
     this._dialog.close();
@@ -113,8 +113,8 @@ class SoccerLiveRounds extends LitElement {
     const date = parseMatchDate(iso);
     if (!date) return '';
     const tz = this.hass?.config?.time_zone;
-    return date.toLocaleTimeString([], {
-      hour: '2-digit', minute: '2-digit',
+    return date.toLocaleTimeString(this._lang() === 'pt' ? 'pt-PT' : 'en-GB', {
+      hour: '2-digit', minute: '2-digit', hourCycle:'h23',
       ...(tz ? { timeZone: tz } : {}),
     });
   }
@@ -155,7 +155,7 @@ class SoccerLiveRounds extends LitElement {
       : 0;
 
     // Resolve auto filter
-    let effectiveFilter = this._schedFilter;
+    let effectiveFilter = this._schedFilter ?? 'auto';
     if (effectiveFilter === 'auto' || (effectiveFilter === 'live' && !liveCount) ||
         (effectiveFilter === 'today' && !todayCount) || (effectiveFilter === 'my-team' && !myTeamCount)) {
       effectiveFilter = liveCount > 0 ? 'live' : todayCount > 0 ? 'today' : 'all';
@@ -186,11 +186,11 @@ class SoccerLiveRounds extends LitElement {
             ['today', this._t('time.today'), todayCount],
             ...(this._myTeam ? [['my-team', this._myTeam, myTeamCount]] : []),
           ].filter(([, , count])=>count).map(([f, label, count]) => html`
-            <span class="sched-chip ${effectiveFilter === f ? 'active' : ''} ${!count && f !== 'all' ? 'empty' : ''}"
+            <span class="sched-chip ${effectiveFilter === f ? 'active' : ''}"
                   role="button" tabindex="0" aria-pressed="${effectiveFilter === f}"
                   @click=${() => { this._schedFilter = f; }}
                   @keydown=${e => this._kbActivate(e, () => { this._schedFilter = f; })}>
-              ${label}${count > 0 ? html`<span class="chip-count">${count}</span>` : ''}
+              <span>${label}</span> <span class="chip-count">${count}</span>
             </span>
           `)}
         </div>
@@ -224,7 +224,7 @@ class SoccerLiveRounds extends LitElement {
                       ? ` ${this._t('status.aet')}`
                       : '';
                 const scoreOrTime = (isDone || isLive)
-                  ? `${scoreText(outcome.homeScore ?? m.home_score, '-')} – ${scoreText(outcome.awayScore ?? m.away_score, '-')}${penSuffix}`
+                  ? `${scoreText(outcome.homeScore ?? m.home_score, '-')} – ${scoreText(outcome.awayScore ?? m.away_score, '-')}`
                   : m.time_tbd || !this._matchDate(m) ? this._t('bracket.tbd') : this._formatTime(this._matchDate(m));
                 const action = this._matchAction(m);
                 return html`
@@ -232,19 +232,15 @@ class SoccerLiveRounds extends LitElement {
                        role=${action ? 'button' : nothing} tabindex=${action ? 0 : nothing}
                        aria-label=${action?.label ?? nothing} aria-haspopup=${action ? 'dialog' : nothing}
                        @click=${action?.open} @keydown=${action && (e => this._kbActivate(e, action.open))}>
-                    <div class="sched-team">
-                      ${homeSlot === null && m.home_logo ? html`<img class="sched-logo" src="${m.home_logo}" alt="">` : ''}
-                      <span class="sched-name" data-slot=${homeSlot === null ? nothing : ''}>${homeName}</span>
-                    </div>
-                    <div class="sched-score">
-                      ${isLive ? html`<span class="dot"></span>` : ''}
-                      <span>${scoreOrTime}</span>
-                      ${isLive && m.clock ? html`<span class="sched-clock">${m.clock}'</span>` : ''}
-                    </div>
-                    <div class="sched-team away">
-                      ${awaySlot === null && m.away_logo ? html`<img class="sched-logo" src="${m.away_logo}" alt="">` : ''}
-                      <span class="sched-name" data-slot=${awaySlot === null ? nothing : ''}>${awayName}</span>
-                    </div>
+                    ${matchRow({
+                      schedule:true,
+                      home:{name:homeName, logo:m.home_logo, slot:homeSlot !== null},
+                      away:{name:awayName, logo:m.away_logo, slot:awaySlot !== null},
+                      score:scoreOrTime,
+                      extra:isLive ? html`<span class="dot"></span>
+                        ${m.clock ? html`<span class="sched-clock">${m.clock}${/['′]$/.test(m.clock) ? '' : '′'}</span>` : nothing}`
+                        : isDone ? penSuffix.trim() : '',
+                    })}
                   </div>
                 `;
               })}
@@ -409,7 +405,7 @@ class SoccerLiveRounds extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerCardShellStyles, css`
+    return [skinStyles, soccerCardShellStyles, matchRowStyles, css`
       :host {
         --cl-green: #10b981;
         --cl-gold: #fbbf24;
@@ -667,30 +663,19 @@ class SoccerLiveRounds extends LitElement {
       }
       .sched-matches { display: flex; flex-direction: column; gap: 4px; }
       .sched-match {
-        display: grid; grid-template-columns: 1fr auto 1fr;
-        align-items: center; gap: 8px;
+        min-width: 0;
         background: var(--cl-card-2); border-radius: 8px; padding: 7px 10px;
         border: 1px solid var(--cl-glass-border);
       }
       .sched-match.live { border-color: var(--cl-live); box-shadow: 0 0 12px var(--cl-live-glow); }
       .sched-match.my-team { border-color: var(--cl-green); }
-      .sched-team {
-        display: flex; align-items: center; gap: 6px;
-        overflow: hidden;
-      }
-      .sched-team.away { justify-content: flex-end; text-align: right; flex-direction: row-reverse; }
-      .sched-logo { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; }
-      .sched-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .sched-score {
-        display: flex; align-items: center; gap: 4px; justify-content: center;
-        font-size: 13px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums;
-        min-width: 56px; text-align: center;
-      }
-      .sched-match.live .sched-score { color: var(--cl-live); }
+      .sched-match[role=button] { cursor:pointer; }
+      .sched-match:focus-visible { outline:2px solid var(--cl-accent); outline-offset:1px; }
       .sched-clock { font-size: 9px; font-weight: 700; color: var(--cl-text-2); opacity: 0.8; }
       .sched-score .dot {
+        display:inline-block;vertical-align:middle;
         width: 7px; height: 7px; border-radius: 50%; background: var(--cl-live); flex-shrink: 0;
-        animation: pulse 1.2s ease-in-out infinite;
+        animation: dot-pulse 1.2s ease-in-out infinite;
       }
 
       /* Schedule filter chips */
@@ -698,18 +683,27 @@ class SoccerLiveRounds extends LitElement {
         display: flex; gap: 8px; padding: 0 0 12px; flex-wrap: wrap;
       }
       .sched-chip {
+        display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%;
+        box-sizing:border-box;overflow-wrap:anywhere;
         font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 20px;
         cursor: pointer; user-select: none; transition: background 0.15s, color 0.15s;
         background: rgba(var(--cl-accent-rgb),0.10); color: var(--cl-accent);
         border: 1px solid rgba(var(--cl-accent-rgb),0.2);
       }
+      .sched-chip:not(.active) {color:color-mix(in srgb,var(--cl-accent) 65%,var(--cl-text))}
       .sched-chip.active {
-        background: var(--cl-accent); color: #fff; border-color: transparent;
+        background: color-mix(in srgb,var(--cl-accent) 88%,#000); color: #fff; border-color: transparent;
       }
       .sched-chip:hover:not(.active) { background: rgba(var(--cl-accent-rgb),0.20); }
-      .sched-chip.empty { opacity: 0.45; }
+      .sched-chip .chip-count {
+        display:inline-grid;place-items:center;min-width:18px;min-height:17px;
+        box-sizing:border-box;padding:1px 5px;border-radius:999px;flex:none;
+        font-size:10px;font-weight:800;font-variant-numeric:tabular-nums;
+        background:rgba(var(--cl-accent-rgb),0.14);
+      }
+      .sched-chip.active .chip-count {background:rgba(255,255,255,0.22)}
 
-      .tie-row .tname,.sched-name{white-space:normal;overflow-wrap:anywhere}
+      .tie-row .tname{white-space:normal;overflow-wrap:anywhere}
       .tie .leg-pill{width:auto;min-width:30px}
       .tie .team-brand,.tie{min-width:0}
       .tie-head-phase,.tie-row.loser .leg{color:var(--cl-text-2)}

@@ -102,7 +102,7 @@ See [credits](NOTICE.md).
 2. Choose a title, layout, appearance and crest visibility. Review the suggested teams and competitions.
 3. Add **Matches** and select a team sensor. Choose a competition or leave all competitions selected.
 4. Set the previous and upcoming counts independently from 0 to 5. Both default to 5. The featured match stays visible when either count is zero. Venue information appears when supplied. TV channels are visible by default and can use an external broadcast sensor.
-5. For **Standings**, choose the competition table or the full calendar for a cup. Use the same team and category label to group the modules together.
+5. For **Standings**, choose the competition table or the full calendar for a cup. Use the same team and category label to group the modules together. Tables show every team. You can highlight your team, show recent form and display goals scored under each name. Older row limits, compact settings and season totals are ignored.
 
 ## YAML and sensor selection
 

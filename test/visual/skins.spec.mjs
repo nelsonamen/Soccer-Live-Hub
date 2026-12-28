@@ -1262,3 +1262,158 @@ test('a calendar with no official rounds or tables keeps its schedule, with no e
   await expect(target(page).locator('.featured')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+async function measureRows(rows) {
+  return rows.evaluateAll(items => items.map(row => {
+    const box = selector => row.querySelector(selector).getBoundingClientRect();
+    const rect = row.getBoundingClientRect(), score = box('.slh-score');
+    const left = box('.home .slh-crest'), right = box('.away .slh-crest');
+    const scoreStyle = getComputedStyle(row.querySelector('.slh-score'));
+    return {
+      center:Math.abs(score.left + score.width / 2 - rect.left - rect.width / 2) < 1,
+      neutral:scoreStyle.color === getComputedStyle(row).color,
+      width:score.width,
+      inner:box('.home .slh-name').right <= left.left && left.right <= score.left + 1 &&
+        right.left >= score.right - 1 && right.right <= box('.away .slh-name').left,
+      sameSize:left.width === right.width && left.height === right.height,
+      aligned:getComputedStyle(row.querySelector('.home')).textAlign === 'right' &&
+        getComputedStyle(row.querySelector('.away')).textAlign === 'left',
+      fits:[row,...row.querySelectorAll('.slh-name,.slh-score')].every(node => node.scrollWidth <= node.clientWidth + 1),
+    };
+  }));
+}
+
+for (const [width,appearance,language] of [[320,'dark','pt'],[768,'light','en'],[1280,'dark','en'],[375,'light','pt']]) {
+  test(`schedule and match history at ${width}px in ${language}, ${appearance}`,async ({page})=>{
+    const errors = await open(page);
+    await page.setViewportSize({width,height:900});
+    await page.evaluate(({appearance,language})=>{
+      const hub = document.createElement('soccer-live-hub');
+      const badge = 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><circle fill="red" cx="10" cy="10" r="8"/></svg>');
+      const day = n => new Date(Date.now()+86400000*n).toISOString();
+      const long = 'Clube Internacional Desportivo de Vila Nova de Famalicão';
+      const other = 'VeryLongUnbrokenFootballClubName';
+      const match = {event_id:'one',date_iso:day(-2),state:'post',home_team:'FC Porto',home_id:'437',away_team:long,
+        home_logo:badge,away_logo:badge,home_score:2,away_score:0,detail_loaded:true,
+        head_to_head:[{home_team:long,away_team:'FC Porto',home_score:2,away_score:2,state:'post',date_iso:day(-20)},
+          {home_team:'FC Porto',away_team:long,home_score:10,away_score:1,state:'post',date_iso:day(-28)}],
+        home_recent:[
+          {opponent:other,home:false,home_score:0,away_score:3,result:'W'},
+          {opponent:long,home:true,home_score:2,away_score:2,result:'D'},
+          {opponent:long,home:true,home_score:1,away_score:3,result:'L'},
+        ],
+        away_recent:[
+          {opponent:'FC Porto',home:false,home_score:2,away_score:0,result:'L'},
+          {opponent:other,home:true,home_score:3,away_score:1,result:'W'},
+          {opponent:'Unlisted',home:false,home_score:1,away_score:1,result:'D'},
+        ]};
+      const matches = [match,{event_id:'two',date_iso:day(0),state:'in',home_team:other,away_team:'FC Porto',
+        home_logo:badge,away_logo:badge,clock:'56',home_score:1,away_score:2},
+        {event_id:'three',date_iso:day(2),state:'pre',home_team:long,away_team:'Broken crest',home_logo:badge,
+          away_logo:'data:image/png;base64,YnJva2Vu'}];
+      const calendar = {state:'ok',attributes:{matches,sensor_type:'match_day',config_entry_id:'one',
+        hub_domain:'soccer_live_hub',league_slug:'por.1',league_name:'Primeira Liga'}};
+      hub.setConfig({language,appearance,modules:[{id:'one',type:'standings',entity:'sensor.calendar',my_team:'FC Porto'}]});
+      hub.hass={...window.__previewHass,language:language==='pt'?'en':'pt',config:{time_zone:'UTC'},
+        states:{'sensor.calendar':calendar,
+          'sensor.foreign':{attributes:{sensor_type:'match_day',config_entry_id:'other',
+            matches:[{home_team:'Unlisted',home_logo:badge}]}}}};
+      document.querySelector('#target').replaceChildren(hub);
+    },{appearance,language});
+    await page.locator('.schedule-button').click();
+    const filters = page.locator('.sched-chip');
+    await expect(filters.locator('.chip-count')).toHaveText(['3','1','1','2']);
+    const checks = await filters.evaluateAll(items=>items.map(chip=>{
+      const [text,count] = chip.children;
+      const style = getComputedStyle(count);
+      const gap = count.getBoundingClientRect().left - text.getBoundingClientRect().right;
+      return gap >= 6 && gap <= 8 && parseFloat(style.borderRadius)>0 &&
+        parseFloat(style.fontSize)<parseFloat(getComputedStyle(text).fontSize) && style.backgroundColor!=='rgba(0, 0, 0, 0)';
+    }));
+    expect(checks).toEqual([true,true,true,true]);
+    const games = page.locator('.sched-match');
+    await expect(games).toHaveCount(1);
+    await expect(games.locator('.sched-clock')).toContainText('56');
+    await filters.nth(2).press('Enter');
+    await expect(filters.nth(2)).toHaveAttribute('aria-pressed','true');
+    await expect(games).toHaveCount(1);
+    await filters.last().press('Space');
+    await expect(games).toHaveCount(2);
+    await expect(page.locator('.sched-match.my-team')).toHaveCount(2);
+    await filters.first().click();
+    await expect(games).toHaveCount(3);
+    await expect(games.last().locator('.sched-score > span')).toHaveText(/^\d\d:\d\d$/);
+    await expect(games.last().locator('.away .slh-crest span')).toBeVisible();
+    await games.first().press('Enter');
+    const popup = page.locator('.soccer-live-popup-portal[open]');
+    await expect(popup.locator('.popup-h2h-date')).toHaveCount(2);
+    await expect(popup.locator('.popup-h2h-date').first()).not.toBeEmpty();
+    await expect(popup.locator('.popup-h2h-bar')).toBeVisible();
+    const recent = popup.locator('.slh-context-team .slh-match-row');
+    await expect(recent).toHaveCount(6);
+    await expect(recent.locator('.form-badge')).toHaveText(language==='pt'?['V','E','D','D','V','E']:['W','D','L','L','W','D']);
+    await expect(recent.first().locator('.away .slh-name')).toHaveText('FC Porto');
+    await expect(recent.first().locator('.slh-crest img')).toHaveCount(2);
+    await expect(recent.last().locator('.home .slh-crest img')).toHaveCount(0);
+    const colors = await recent.locator('.form-badge').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).color));
+    expect(new Set(colors).size).toBe(3);
+    const measurements = await measureRows(page.locator('.slh-match-row'));
+    expect(measurements.length).toBe(11);
+    for(const row of measurements) expect(row).toEqual({center:true,neutral:true,width:width<=420?48:54,inner:true,sameSize:true,aligned:true,fits:true});
+    expect(await popup.locator('.popup-box').evaluate(box=>box.scrollWidth-box.clientWidth)).toBeLessThanOrEqual(1);
+    await page.keyboard.press('Escape');
+    await expect(games).toHaveCount(3);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('standings editor offers the two sources and the remaining three display settings', async ({page})=>{
+  const errors = await open(page,{mode:'editor'});
+  await page.evaluate(()=>{
+    document.querySelector('soccer-live-hub-editor').setConfig({
+      type:'custom:soccer-live-hub',language:'pt',modules:[{id:'one',type:'standings',entity:'sensor.preview_standings',
+        compact_mode:true,compact_top:1,compact_bottom:1,max_teams_visible:2,show_stats:true}]});
+  });
+  const editor=page.locator('soccer-live-standings-editor');
+  await expect(editor).toHaveCount(1);
+  await expect(editor.locator('input[type=number]')).toHaveCount(0);
+  await expect(editor.locator('select[data-config-value=matches_entity]')).toHaveCount(1);
+  await expect(editor.locator('.option ha-switch')).toHaveCount(3);
+  for (const key of ['highlight','show_form','show_goals_for']) {
+    await expect(editor.locator('[data-config-value="'+key+'"]')).toHaveCount(1);
+  }
+  expect(await editor.evaluate(el=>el.shadowRoot.textContent)).not.toMatch(/equipas visíveis|modo compacto|totais da época/i);
+  expect(errors).toEqual([]);
+});
+
+test('legacy limits cannot hide teams, shrink groups or restore the season totals',async ({page})=>{
+  const errors=await open(page);
+  await page.setViewportSize({width:320,height:820});
+  await page.evaluate(()=>{
+    const hub=document.createElement('soccer-live-hub');
+    const standings=Array.from({length:18},(_,i)=>({rank:i+1,team_name:i===1?'Vitória Sport Clube de Guimarães':'Team '+i,
+      team_id:String(i+1),wins:5,draws:3,losses:1,goals_for:20,goals_against:8,points:18,games_played:9}));
+    const config={entity:'sensor.table',max_teams_visible:2,compact_mode:true,compact_top:1,compact_bottom:1,
+      show_stats:true,show_goals_for:true};
+    hub.setConfig({language:'pt',modules:[{...config,type:'standings',id:'s'}]});
+    document.querySelector('#target').replaceChildren(hub);
+    window.feedTables=groups=>{
+      const standings_groups=Array.from({length:groups},(_,i)=>({name:'Group '+(i+1),standings}));
+      hub.hass={...window.__previewHass,states:{'sensor.table':{state:'ok',attributes:{standings_groups}}}};
+    };
+    window.feedTables(1);
+  });
+  const rows=page.locator('.standings-table tbody tr');
+  for(const count of [1,2]){
+    if(count===2)await page.evaluate(()=>window.feedTables(2));
+    await expect(rows).toHaveCount(count*18);
+    await expect(page.locator('.separator-row,.season-stats,.standings-table.compact')).toHaveCount(0);
+    await expect(rows.locator('.goals-for-hint')).toHaveCount(count*18);
+    await expect(rows.last().locator('td')).toHaveCount(8);
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect(rows.last()).toBeInViewport();
+    expect(await page.locator('.standings-table').evaluateAll(tables=>tables.every(table=>
+      table.scrollWidth<=table.parentElement.clientWidth+1 && table.offsetHeight<=table.parentElement.clientHeight+1))).toBe(true);
+  }
+  expect(errors).toEqual([]);
+});

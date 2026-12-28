@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.2.1
+
+- Fix calendar filters so the selected view refreshes immediately by mouse, touch or keyboard. Display match counts in separate rounded badges.
+- Align team names, crests and scores across the calendar, recent results and head-to-head meetings. Keep result colours on the form indicators in match details.
+- Show every team in league and group tables. Remove the row limit, season totals and compact mode from the standings editor. Older configurations still load and the retired options are ignored.
+- Improve narrow layouts and use team initials when a crest is unavailable.
+
 ## v4.2.0
 
 - Simplify the editor to Matches and Standings. Read older dashboard configurations without rewriting saved YAML.

@@ -527,7 +527,7 @@
 
     const cards = [
       ["Matches", "team", { entity: "sensor.preview_team", previous_count: 5, upcoming_count: 5 }],
-      ["Standings", "standings", { entity: "sensor.preview_standings", max_teams_visible: 4 }],
+      ["Standings", "standings", { entity: "sensor.preview_standings" }],
       ["Standings · Knockouts", "standings", { entity: "sensor.preview_bracket", initial_view:"knockout" }, "wide"],
       ["Standings · World Cup", "standings", { entity: "sensor.preview_bracket_wk", my_team: "Netherlands", groups_entity: "sensor.preview_bracket_groups", matches_entity: "sensor.preview_bracket_matches" }, "wide"],
       ["Team · long names / no logos", "team", { entity: "sensor.preview_missing_logos" }, "wide"],

@@ -1,6 +1,7 @@
 import { localizeTeamName } from './shared-localization.js';
 import { displayCompetitionName } from './shared-competition.js';
 import { resolveRoundInfo } from './Bracket/bracket-model.js';
+import { matchCrests, matchRow } from './shared-match-row.js';
 import { historicalH2H } from './shared-archive-model.js';
 import { html, render } from 'lit';
 import { t, formatMatchDate, formatDateOnly, parseMatchDate, resolveLang } from '../i18n.js';
@@ -18,7 +19,7 @@ export class MatchDialog {
   }
 
   get lang() {
-    return resolveLang(this.host.hass, this.host._config);
+    return resolveLang(this.host.hass, this.host._config || this.host.config);
   }
 
   _t(key, vars) {
@@ -169,14 +170,15 @@ export class MatchDialog {
     const phase = resolveRoundInfo(m.season_info || m.round || '');
     const subtitle = [competition, phase.key ? translate(phase.key, phase.vars) : ''].filter(Boolean).join(' · ');
     const timeline = renderPopupTimeline(m, { translate, prefix: 'popup' });
+    const crest = matchCrests(m, this.source, this.host.hass?.states);
     const details = renderGameDetails(m, translate, [
       renderPopupStats(m, translate),
       timeline ? '' : this._renderPopupEventGroups(m),
       this._renderRatings(m),
       renderPopupLineup(m, { translate, prefix: 'popup' }),
       timeline,
-      this._renderPopupH2H(m),
-      renderTeamContext(m, translate),
+      this._renderPopupH2H(m, crest),
+      renderTeamContext(m, translate, this.lang, crest),
     ]);
     const clock = isLive
       ? ((m.clock && m.clock !== 'N/A') ? m.clock : translateMatchStatus(m.status, key => this._t(key)) || this._t('status.live'))
@@ -269,7 +271,7 @@ export class MatchDialog {
         .lmp-potm-label{color:var(--cl-accent)}
         .popup-title {
           position:sticky;top:0;z-index:3;display:flex;align-items:center;
-          background:var(--cl-bg);margin:0 0 10px;font-size:17px;font-weight:750;
+          background:var(--cl-bg);box-shadow:0 -24px var(--cl-bg);margin:0 0 10px;font-size:17px;font-weight:750;
         }
         .popup-legs { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
         .popup-legs button { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 12px; background: transparent; color: inherit; border: 1px solid var(--cl-divider); cursor: pointer; }
@@ -304,11 +306,10 @@ export class MatchDialog {
         .popup-h2h-seg.draw { background: var(--cl-text-2, #94a3b8); }
         .popup-h2h-seg.away { background: var(--cl-accent-2, #0f172a); border-radius: 0 3px 3px 0; }
         .popup-h2h-list { margin: 0; padding: 0; list-style: none; }
-        .popup-h2h-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); font-size: 12px; }
-        .popup-h2h-team { color: var(--cl-text-2, #94a3b8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
-        .popup-h2h-team.away { text-align: left; }
-        .popup-h2h-team.winner { color: var(--cl-text, #fff); font-weight: 800; }
-        .popup-h2h-score { font-weight: 700; color: var(--cl-text, #cbd5e1); white-space: nowrap; text-align: center; }
+        .popup-h2h-row {padding:6px 0 2px}
+        .popup-h2h-summary > span {min-width:0;overflow-wrap:anywhere}
+        .popup-h2h-summary > span:last-child {text-align:right}
+        .popup-h2h-summary .popup-h2h-draw {flex:none;margin-inline:6px}
         .popup-h2h-date { text-align: center; padding: 2px 0; font-size: 10px; color: var(--cl-text-2, #64748b); border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); list-style: none; }
         .popup-close-btn {
           background: linear-gradient(135deg, var(--cl-accent, #0284c7), var(--cl-accent-2, #0f172a));
@@ -327,6 +328,11 @@ export class MatchDialog {
           .popup-logo { width: 52px; height: 52px; }
           .popup-score { font-size: 32px; }
           .popup-score-center { padding-top: 10px; }
+        }
+        @media (max-width: 420px) {
+          .popup-overlay {padding-inline:8px}
+          .popup-box {padding-inline:10px}
+          .popup-box .mp-section, .popup-box .popup-section {padding-inline:8px}
         }
       </style>
     `;
@@ -380,7 +386,7 @@ export class MatchDialog {
       </div>`;
   }
 
-  _renderPopupH2H(m) {
+  _renderPopupH2H(m, crest) {
     const source = this.source || {};
     const previous = m.head_to_head?.length ? m.head_to_head : historicalH2H(
       [...(source.matches || []), ...(source.previous_matches || []), ...(source.match_archive || [])]
@@ -423,13 +429,19 @@ export class MatchDialog {
           ${h2h.slice(0, 8).map((g, index) => {
             const {outcome} = records[index];
             const pens = shootoutText(outcome, this._t('status.pen_short'));
-            const parsedDate = parseMatchDate(g.date);
+            const parsedDate = parseMatchDate(g.date || g.date_iso);
             const dt = parsedDate ? parsedDate.toLocaleDateString(lang) : '';
             return html`
               <li class="popup-h2h-row">
-                <span class="popup-h2h-team ${outcome.winnerSide === 'home' ? 'winner' : ''}">${localizeTeamName(g.home_team,lang)}</span>
-                <span class="popup-h2h-score">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}${pens ? html`<br><small>${pens}</small>` : ''}</span>
-                <span class="popup-h2h-team away ${outcome.winnerSide === 'away' ? 'winner' : ''}">${localizeTeamName(g.away_team,lang)}</span>
+                ${matchRow({
+                  h2h:true,
+                  home:{name:localizeTeamName(g.home_team,lang), winner:outcome.winnerSide === 'home',
+                    logo:crest(g.home_team, g.home_id, g.home_logo)},
+                  away:{name:localizeTeamName(g.away_team,lang), winner:outcome.winnerSide === 'away',
+                    logo:crest(g.away_team, g.away_id, g.away_logo)},
+                  score:`${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}`,
+                  extra:pens,
+                })}
               </li>
               <li class="popup-h2h-date">${dt}</li>`;
           })}

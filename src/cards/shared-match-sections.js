@@ -1,18 +1,22 @@
 import { html } from 'lit';
+import { matchRow, matchRowStyles } from './shared-match-row.js';
+import { formBadge } from './shared-fixtures.js';
+import { localizeTeamName } from './shared-localization.js';
 import { matchStatRows, translateStatKey } from './shared-stat-labels.js';
 import { EVENT_I18N, SKIP, isGoalEvent } from './shared-event-i18n.js';
 import { renderPitch } from './shared-pitch.js';
 
 export function renderPopupSectionStyles(prefix, lineupGap = 10) {
   return html`<style>
+    ${matchRowStyles.cssText}
     .slh-game-info { margin: 4px 0; font-size: 13px; text-align: center; color: var(--cl-text-2); }
     .lmp-empty-info { padding: 20px 16px; text-align: center; color: var(--secondary-text-color,#64748b); background: rgba(0,0,0,0.03); border-radius: 12px; margin: 16px 0; font-size: 13px; font-weight: 500; }
     .slh-context-team { margin-top: 12px; font-size: 13px; overflow-wrap: anywhere; }
     .slh-context-row { display:flex; align-items:baseline; gap:8px; padding:4px 0; font-size:12px; }
     .slh-context-row > span { flex:1; min-width:0; }
     .slh-context-row b { font-variant-numeric:tabular-nums; white-space:nowrap; }
-    .slh-context-row .W {color:var(--cl-win,#059669)}
-    .slh-context-row .L {color:var(--cl-loss,#dc2626)}
+    .slh-context-team .slh-match-row {padding-block:7px}
+    .slh-context-team .slh-match-row + .slh-match-row {border-top:1px solid var(--cl-divider)}
     .mp-section { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--cl-surface, rgba(127,127,127,0.06)); border-left: 3px solid var(--cl-accent, #0284c7); }
     .mp-section-title { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; color: var(--cl-text, var(--primary-text-color)); }
     .lmp-stats { display: flex; flex-direction: column; gap: 8px; }
@@ -69,7 +73,26 @@ export function renderGameDetails(match, translate, sections) {
       : html`<div class="lmp-empty-info" role="status">ℹ️ ${translate('popup.details_unavailable')}</div>`}`;
 }
 
-export function renderTeamContext(match, translate) {
+function recentRow(match, side, item, lang, crest) {
+  const name = match[side + '_team'];
+  const team = {
+    name: localizeTeamName(name, lang),
+    logo: crest(name, match[side + '_id'], match[side + '_logo']),
+  };
+  const opponent = {
+    name: localizeTeamName(item.opponent, lang),
+    logo: crest(item.opponent, item.opponent_id, item.opponent_logo),
+  };
+  // gameResult already describes the team whose history this is, even away.
+  return matchRow({
+    home: item.home ? team : opponent,
+    away: item.home ? opponent : team,
+    score: `${item.home_score ?? '–'} – ${item.away_score ?? '–'}`,
+    badge: formBadge(item.result, lang),
+  });
+}
+
+export function renderTeamContext(match, translate, lang, crest) {
   const sides = ['home', 'away'];
   const sections = [];
   for (const kind of ['recent', 'leaders']) {
@@ -78,14 +101,9 @@ export function renderTeamContext(match, translate) {
     sections.push(html`<div class="mp-section">
       <h5 class="mp-section-title">${translate('popup.' + kind)}</h5>
       ${available.map(side => html`<div class="slh-context-team">
-        <strong>${match[side + '_team']}</strong>
+        <strong>${localizeTeamName(match[side + '_team'],lang)}</strong>
         ${match[side + '_' + kind].map(item => kind === 'recent'
-          ? html`<div class="slh-context-row">
-              <b class=${item.result}>${translate('form.' + item.result)}</b>
-              <span>${item.home ? match[side + '_team'] : item.opponent}</span>
-              <b>${item.home_score ?? '–'} – ${item.away_score ?? '–'}</b>
-              <span>${item.home ? item.opponent : match[side + '_team']}</span>
-            </div>`
+          ? recentRow(match, side, item, lang, crest)
           : html`<div class="slh-context-row">
               <span>${translateStatKey(item.stat, translate)}</span>
               <span>${item.name}</span><b>${item.value}</b>

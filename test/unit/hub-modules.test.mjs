@@ -39,7 +39,7 @@ test('legacy tables and cups preserve the explicit schedule, group and round sou
   const mini = {...base,type:'mini-standings',max_rows:4,default_group:'Group A'};
   const single = normalizeHubConfig({modules:[mini]}).modules[0];
   assert.equal(single.selected_group,'Group A');
-  assert.equal(single.max_teams_visible,4);
+  assert.equal(single.max_teams_visible,undefined);
   const full = normalizeHubConfig({modules:[mini,{...base,type:'standings'}]}).modules[0];
   assert.equal(full.max_teams_visible,undefined);
   assert.equal(full.selected_group,undefined);
@@ -129,4 +129,15 @@ test('new dashboards pair a tracked team with its own calendar or table in the s
     ['team','sensor.club','por.1'], ['standings','sensor.table','por.1'],
     ['team','sensor.club','uefa.champions'], ['standings','sensor.cup','uefa.champions'],
   ]);
+});
+
+test('retired table limits, compact options and totals are ignored on old dashboards', () => {
+  const legacy = {max_teams_visible:1,compact_mode:true,compact_top:1,compact_bottom:1,show_stats:true};
+  const keep = {show_goals_for:true,highlight:false,show_form:true,selected_group:'Group A'};
+  const config = normalizeHubConfig({card_type:'standings',...legacy,...keep});
+  for (const [key,value] of Object.entries(keep)) assert.equal(config.modules[0][key],value);
+  for (const key of Object.keys(legacy)) {
+    assert.ok(!(key in config));
+    assert.ok(!(key in config.modules[0]));
+  }
 });

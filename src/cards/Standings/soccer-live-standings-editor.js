@@ -1,7 +1,8 @@
 import { LitElement, html } from 'lit';
 import { t, resolveLang } from '../../i18n.js';
-import { editorStyles, renderLanguageControl, soccerEntityIds } from '../editor-helper.js';
+import { editorStyles, soccerEntityIds } from '../editor-helper.js';
 import { renderSkinControls } from '../skin-editor.js';
+import { standingsOptions } from '../shared-modules.js';
 import { formatGroupLabel } from '../shared-localization.js';
 
 class SoccerLiveStandingsEditor extends LitElement {
@@ -25,7 +26,7 @@ class SoccerLiveStandingsEditor extends LitElement {
   setConfig(config) {
     if (!config) throw new Error('Invalid configuration');
     const {style,tree_show_playoffs,...options} = config;
-    this._config = options;
+    this._config = standingsOptions(options);
   }
 
   _t(key) { return t(key, resolveLang(this.hass, this._config)); }
@@ -93,17 +94,6 @@ class SoccerLiveStandingsEditor extends LitElement {
     this._fireConfigChanged({ ...this._config, [key]: value });
   }
 
-  _numberChanged(ev) {
-    if (!this._config) return;
-    const target = ev.target;
-    if (!target.dataset || !target.dataset.configValue) return;
-    const key = target.dataset.configValue;
-    const value = parseInt(target.value, 10);
-    if (isNaN(value)) return;
-    if (this._config[key] === value) return;
-    this._fireConfigChanged({ ...this._config, [key]: value });
-  }
-
   _fetchEntities() {
     if (!this.hass) return;
     this.entities = soccerEntityIds(this.hass, {
@@ -136,8 +126,8 @@ class SoccerLiveStandingsEditor extends LitElement {
       <div class="card-config">
         <h3>${this._t("editor.sensor")}</h3>
         <div>
-          <label class="field-label">${this._t('editor.entity')}</label>
-          <select @change=${this._entityChanged}>
+          <label class="field-label" for="standings-source">${this._t('editor.standings_entity')}</label>
+          <select id="standings-source" @change=${this._entityChanged}>
             ${!entityInList ? html`<option value="${currentEntity}" selected>${currentEntity || this._t('editor.select')}</option>` : ''}
             ${this.entities.map(e => html`
               <option value="${e}" ?selected=${e === currentEntity}>${e}</option>
@@ -147,22 +137,22 @@ class SoccerLiveStandingsEditor extends LitElement {
 
         <h3>${this._t("editor.settings")}</h3>
         <div>
-          <label class="field-label">${this._t('editor.matches_entity')}</label>
-          <select data-config-value="matches_entity" @change=${this._selectChanged}>
+          <label class="field-label" for="calendar-source">${this._t('editor.matches_entity')}</label>
+          <select id="calendar-source" data-config-value="matches_entity" @change=${this._selectChanged}>
             <option value="" .selected=${!this._config.matches_entity}>${this._t('hub.auto')}</option>
             ${this.entities.filter(id=>this.hass.states[id]?.attributes?.sensor_type!=='standings').map(id=>
               html`<option value=${id} .selected=${id===this._config.matches_entity}>${id}</option>`)}
           </select>
         </div>
-        <div class="option"><label>${this._t('hub.highlight')}</label>
-          <ha-switch .checked=${this._config.highlight !== false} data-config-value="highlight" @change=${this._switchChanged}></ha-switch>
+        <div class="option"><label id="option-highlight">${this._t('hub.highlight')}</label>
+          <ha-switch aria-labelledby="option-highlight" .checked=${this._config.highlight !== false} data-config-value="highlight" @change=${this._switchChanged}></ha-switch>
         </div>
-        <div class="option"><label>${this._t('hub.form')}</label>
-          <ha-switch .checked=${this._config.show_form !== false} data-config-value="show_form" @change=${this._switchChanged}></ha-switch>
+        <div class="option"><label id="option-form">${this._t('hub.form')}</label>
+          <ha-switch aria-labelledby="option-form" .checked=${this._config.show_form !== false} data-config-value="show_form" @change=${this._switchChanged}></ha-switch>
         </div>
         <div ?hidden=${this.groups.length < 2}>
-          <label class="field-label">${this._t('editor.standings_group')}</label>
-          <select @change=${this._groupChanged}>
+          <label class="field-label" for="standing-group">${this._t('editor.standings_group')}</label>
+          <select id="standing-group" @change=${this._groupChanged}>
             <option value="" ?selected=${!this._config.selected_group}>— ${this._t('editor.all_groups')} —</option>
             ${this.groups.map(g => html`
               <option value="${g}" ?selected=${g === this._config.selected_group}>${formatGroupLabel(g, (k, vars) => this._t(k, vars), this.groups.length)}</option>
@@ -170,43 +160,12 @@ class SoccerLiveStandingsEditor extends LitElement {
           </select>
         </div>
 
-        <div>
-          <label class="field-label">${this._t('editor.max_teams')}</label>
-          <input type="number" min="1" max="50"
-            .value=${this._config.max_teams_visible || 10}
-            data-config-value="max_teams_visible" @change=${this._numberChanged} />
-        </div>
         <div class="option">
-          <label>${this._t('editor.show_season_totals')}</label>
-          <ha-switch .checked=${this._config.show_stats !== false}
-            data-config-value="show_stats" @change=${this._switchChanged}></ha-switch>
-        </div>
-        <div class="option">
-          <label>${this._t('editor.show_goals_per_team')}</label>
-          <ha-switch .checked=${this._config.show_goals_for === true}
+          <label id="option-goals">${this._t('editor.show_goals_per_team')}</label>
+          <ha-switch aria-labelledby="option-goals" .checked=${this._config.show_goals_for === true}
             data-config-value="show_goals_for" @change=${this._switchChanged}></ha-switch>
         </div>
 
-        <div class="option">
-          <label>${this._t('editor.compact')}</label>
-          <ha-switch .checked=${this._config.compact_mode === true}
-            data-config-value="compact_mode" @change=${this._switchChanged}></ha-switch>
-        </div>
-
-        ${this._config.compact_mode ? html`
-          <div>
-            <label class="field-label">${this._t('editor.top_n_teams')}</label>
-            <input type="number" min="1" max="20"
-              .value=${this._config.compact_top || 5}
-              data-config-value="compact_top" @change=${this._numberChanged} />
-          </div>
-          <div>
-            <label class="field-label">${this._t('editor.bottom_n_teams')}</label>
-            <input type="number" min="1" max="10"
-              .value=${this._config.compact_bottom || 3}
-              data-config-value="compact_bottom" @change=${this._numberChanged} />
-          </div>
-        ` : ''}
         ${renderSkinControls(this, this._config, (k) => (this._t ? this._t(k) : k))}
       </div>
     `;
