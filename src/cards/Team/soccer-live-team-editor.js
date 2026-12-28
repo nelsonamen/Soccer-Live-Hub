@@ -1,7 +1,8 @@
 import { LitElement, html, css } from 'lit';
-import { editorStyles, renderLanguageControl, soccerEntityIds } from '../editor-helper.js';
+import { editorStyles, soccerEntityIds } from '../editor-helper.js';
 import { t, resolveLang } from '../../i18n.js';
-import { renderSkinControls } from '../skin-editor.js';
+import { matchCount } from '../shared-modules.js';
+import { displayCompetitionName } from '../shared-competition.js';
 import { nextRadioIndex } from '../../skin-config.js';
 
 class SoccerLiveTeamCardEditor extends LitElement {
@@ -29,7 +30,7 @@ class SoccerLiveTeamCardEditor extends LitElement {
         padding: 6px 10px; font-size: 12px; cursor: pointer;
         background: transparent; color: var(--primary-text-color);
       }
-      .tri button:last-child { border-right: 0; }
+      .quantity {display:grid;gap:6px;margin:12px 0}.tri button{flex:1;min-height:34px}.tri button:last-child { border-right: 0; }
       .tri button.sel { background: var(--primary-color, #3b82f6); color: #fff; }
     `];
   }
@@ -65,7 +66,8 @@ class SoccerLiveTeamCardEditor extends LitElement {
     if (!this._config) return;
     const value = ev.target.value;
     if (value === this._config.entity) return;
-    this._fireConfigChanged({ ...this._config, entity: value });
+    const {league_slug, ...config} = this._config;
+    this._fireConfigChanged({ ...config, entity: value });
   }
 
   _switchChanged(ev) {
@@ -78,6 +80,18 @@ class SoccerLiveTeamCardEditor extends LitElement {
     this._fireConfigChanged({ ...this._config, [key]: value });
   }
 
+  _quantity(key, label) {
+    const value = matchCount(this._config, key);
+    return html`<div class="quantity">
+      <label>${this._t(label)}</label>
+      <div class="tri" role="radiogroup" aria-label=${this._t(label)} @keydown=${this._triKeydown}>
+        ${[0,1,2,3,4,5].map(n => html`<button type="button" class=${value === n ? 'sel' : ''}
+          role="radio" aria-checked=${value === n} tabindex=${value === n ? 0 : -1}
+          @click=${() => this._fireConfigChanged({...this._config, [key + '_count']: n})}>${n}</button>`)}
+      </div>
+    </div>`;
+  }
+
   _selectChanged(ev) {
     if (!this._config) return;
     const target = ev.target;
@@ -85,7 +99,7 @@ class SoccerLiveTeamCardEditor extends LitElement {
     const key = target.dataset.configValue;
     const value = target.value;
     if (this._config[key] === value) return;
-    this._fireConfigChanged({ ...this._config, [key]: value });
+    this._fireConfigChanged({...this._config, [key]:value, all_competitions: !value});
   }
 
   _triKeydown(ev) {
@@ -111,11 +125,8 @@ class SoccerLiveTeamCardEditor extends LitElement {
     if (!this._config || !this.hass) return html``;
     const currentEntity = this._config.entity || '';
     const entityInList = currentEntity && this.entities.includes(currentEntity);
-    // Shared compact default from the sensor, for the compact tri-state's "inherit" hint.
-    const sharedDefaults = this.hass?.states?.[currentEntity]?.attributes?.card_defaults || {};
-    const sharedCompact = sharedDefaults.compact;
-    const compactVal = this._config.compact;
-
+    const competitions = this.hass.states?.[currentEntity]?.attributes?.competitions || [];
+    const lang = resolveLang(this.hass, this._config);
     return html`
       <div class="card-config">
         <h3>${this._t('editor.sensor')}</h3>
@@ -129,26 +140,17 @@ class SoccerLiveTeamCardEditor extends LitElement {
           </select>
         </div>
 
-        <h3>${this._t('editor.section_match')}</h3>
-
-        <div class="option">
-          <label>${this._t('editor.show_previous_matches')}</label>
-          <ha-switch .checked=${this._config.show_previous_matches === true}
-            data-config-value="show_previous_matches" @change=${this._switchChanged}></ha-switch>
-        </div>
-        <div class="option">
-          <label>${this._t('editor.show_weather')}</label>
-          <ha-switch .checked=${this._config.show_weather !== false}
-            data-config-value="show_weather" @change=${this._switchChanged}></ha-switch>
-        </div>
+        ${competitions.length ? html`<label class="field-label">${this._t('editor.module_category')}
+          <select data-config-value="league_slug" @change=${this._selectChanged}>
+            <option value="" .selected=${!this._config.league_slug}>${this._t('hub.all_competitions')}</option>
+            ${competitions.map(c => html`<option value=${c.slug} .selected=${c.slug === this._config.league_slug}>${displayCompetitionName(c.name, lang)}</option>`)}
+          </select></label>` : ''}
+        ${this._quantity('previous', 'team.previous_matches')}
+        ${this._quantity('upcoming', 'team.upcoming_matches')}
         <h3>${this._t('editor.section_display')}</h3>
         <div class="option">
           <label>${this._t('editor.hide_broadcasts')}</label>
           <ha-switch .checked=${this._config.hide_broadcasts === true} data-config-value="hide_broadcasts" @change=${this._switchChanged}></ha-switch>
-        </div>
-        <div class="option">
-          <label>${this._t('editor.hide_meta')}</label>
-          <ha-switch .checked=${this._config.hide_meta === true} data-config-value="hide_meta" @change=${this._switchChanged}></ha-switch>
         </div>
       </div>
     `;

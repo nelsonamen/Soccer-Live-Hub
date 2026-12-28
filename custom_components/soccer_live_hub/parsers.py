@@ -296,11 +296,5 @@ def details(data):
             comp = {**e, "status": {"type": e.get("statusType", {})}}
             if item := match({**e, "competitions": [comp]}, {}):
                 out["head_to_head"].append(item)
-    weather = (data.get("gameInfo") or {}).get("weather") or {}
-    if isinstance(weather.get("temperature"), (float, int)) and weather.get("unit") in (
-        "C",
-        "F",
-    ):
-        out["weather"] = {"temp": weather["temperature"], "unit": weather["unit"]}
     out.update(match_context(data))
     return out

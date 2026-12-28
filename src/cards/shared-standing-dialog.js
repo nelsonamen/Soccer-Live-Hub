@@ -1,12 +1,11 @@
 import { css, html, render } from 'lit';
-import { formatDateOnly, formatMatchDate, resolveLang, t } from '../i18n.js';
+import { resolveLang, t } from '../i18n.js';
 import { displayCompetitionName } from './shared-competition.js';
-import { matchHasDetails } from './shared-detail-loader.js';
+import { fixtureStyles, fixtureList, formBadge } from './shared-fixtures.js';
 import { localizeTeamName, formatGroupLabel } from './shared-localization.js';
 import { MatchDialog } from './shared-match-dialog.js';
-import { resolveMatchOutcome, sameTeamRef } from './shared-match-result.js';
-import { finalStatusText, scoreText } from './shared-score.js';
-import { sortStandingsRows, standingFixtures, standingsSource, scopedStandingsMatches } from './shared-standing.js';
+import { isTeamResultForSide, sameTeamRef } from './shared-match-result.js';
+import { sortStandingsRows, standingFixtures, standingsSource } from './shared-standing.js';
 
 export const standingRowStyles = css`
   .team-link { padding:0; border:0; background:none; color:inherit; font:inherit; text-align:inherit; cursor:pointer; }
@@ -32,17 +31,13 @@ export class StandingDialog {
     if (!attrs || attrs !== this.context.attrs || !previous || previous.themes !== hass.themes ||
         previous.locale !== hass.locale || previous.language !== hass.language ||
         previous.config !== hass.config) return true;
+    if (config.rounds_entity && previous.states[config.rounds_entity] !== hass.states[config.rounds_entity]) return true;
     return standingsSource(hass.states, attrs, config.matches_entity) !== this.context.source;
   }
 
-  table(attrs) {
-    const source = standingsSource(this.host.hass.states, attrs, this.host._config.matches_entity);
-    this.bind(attrs, source);
-    return this.context.matches;
-  }
-
-  bind(attrs, source, matches) {
-    this.context = {attrs, source, matches: scopedStandingsMatches(attrs, source, matches)};
+  bind({table, source, matches}) {
+    // competitionView has already scoped this list to the selected edition.
+    this.context = {attrs:table, source, matches};
   }
 
   hostDisconnected() { this.close(); }
@@ -104,18 +99,20 @@ export class StandingDialog {
       ? [league, formatGroupLabel(group.name, tr, attrs.standings_groups.length)].filter(Boolean).join(' · ')
       : league;
     const {past, live, next} = standingFixtures(team, matches);
+    const form = past.map(m => isTeamResultForSide(m, {id:team.team_id, name:team.team_name})).filter(Boolean);
+    const difference = Number(team.goal_difference);
+    const colors = {position:'A',points:'A',wins:'W',draws:'D',losses:'L',scored:'W',conceded:'L',
+      difference:difference > 0 ? 'W' : difference < 0 ? 'L' : 'D'};
     const stats = [
       ['position', rank], ['points', team.points], ['played', team.games_played ?? team.played],
       ['wins', team.wins], ['draws', team.draws], ['losses', team.losses],
       ['scored', team.goals_for], ['conceded', team.goals_against], ['difference', team.goal_difference],
-    ];
-    const section = (title, items) => html`
-      <h4>${tr(title)}</h4>
-      ${items.length ? items.map(m => this.fixture(m, source, tr)) : html`<p>${tr('generic.no_match')}</p>`}
-    `;
+    ].filter(([,v]) => v != null && v !== '' && Number.isFinite(Number(v)));
+    const section = (title, items) => fixtureList(tr(title), items, {id:team.team_id,name:team.team_name}, lang,
+      m => this.match.open([m],source), this.host.hass.config?.time_zone);
     this.dialog.setAttribute('aria-label', name);
     render(html`
-      <style>${styles.cssText}</style>
+      <style>${styles.cssText}${fixtureStyles.cssText}</style>
       <section>
         <header>
           ${team.team_logo ? html`<img src=${team.team_logo} alt="">` : ''}
@@ -123,7 +120,10 @@ export class StandingDialog {
           <button class="dismiss" autofocus aria-label=${tr('generic.close')} @click=${() => this.close()}>×</button>
         </header>
         ${attrs.stale || source.stale ? html`<p role="status">${tr('profile.stale')}</p>` : ''}
-        <dl>${stats.map(([key,value]) => html`<div><dt>${tr('profile.' + key)}</dt><dd>${value ?? '—'}</dd></div>`)}</dl>
+        ${stats.length ? html`<dl>${stats.map(([key,value]) => html`<div class=${colors[key] || ''}>
+          <dt>${tr('profile.' + key)}</dt><dd>${key === 'position' ? '#' : key === 'difference' && difference > 0 ? '+' : ''}${value}</dd>
+        </div>`)}</dl>` : ''}
+        ${form.length ? html`<div class="recent"><h4>${tr('hub.form')}</h4>${form.map(r=>formBadge(r,lang))}</div>` : ''}
         ${live.length ? section('status.live', live) : ''}
         ${section('popup.recent', past)}
         ${section('team.upcoming_matches', next)}
@@ -131,48 +131,31 @@ export class StandingDialog {
     `, this.dialog);
   }
 
-  fixture(m, source, tr) {
-    const outcome = resolveMatchOutcome(m);
-    const date = m.date_iso || m.date;
-    const when = outcome.isPending && !m.time_tbd ? formatMatchDate(date, this.lang) : formatDateOnly(date, this.lang);
-    const canOpen = Boolean((source.detail_service && m.event_id) || matchHasDetails(m));
-    const status = outcome.isLive ? tr('status.live') :
-      outcome.completed && (outcome.hasPenalties || outcome.statusCode === 'AET') ? finalStatusText(outcome, tr) : '';
-    const score = outcome.isPending ? tr('match.vs') :
-      `${scoreText(m.home_score, '–')} – ${scoreText(m.away_score, '–')}`;
-    return html`<button class="fixture" ?disabled=${!canOpen} aria-haspopup="dialog"
-        @click=${() => this.match.open([m], source)}>
-      <small>${[when, status].filter(Boolean).join(' · ')}</small>
-      <span>${localizeTeamName(m.home_team, this.lang)}</span>
-      <b>${score}</b>
-      <span>${localizeTeamName(m.away_team, this.lang)}</span>
-    </button>`;
-  }
 }
 
 const styles = css`
-  dialog.slh-standing { width:min(440px, 94vw); max-height:85vh; padding:0; border:1px solid var(--cl-divider,#8884);
+  dialog.slh-standing { width:min(592px, 95vw); max-height:92dvh; overflow-y:auto; scrollbar-width:thin; padding:0; border:1px solid var(--cl-divider,#8884);
     border-radius:18px; background:var(--cl-bg, var(--card-background-color,#fff)); color:var(--cl-text, var(--primary-text-color,#182537));
     font:14px var(--primary-font-family,sans-serif); overscroll-behavior:contain; }
   .slh-standing::backdrop { background:#0009; backdrop-filter:blur(6px); }
   .slh-standing section { padding:14px; overflow-wrap:anywhere; }
-  .slh-standing header { display:flex; align-items:center; gap:10px; }
+  .slh-standing header { position:sticky;top:0;z-index:2;background:var(--cl-bg);padding:14px 0;margin-top:-14px;border-bottom:1px solid var(--cl-divider); display:flex; align-items:center; gap:10px; }
   .slh-standing header img { width:42px; height:42px; object-fit:contain; }
   .slh-standing h3 { margin:0; font-size:19px; }
   .slh-standing button { font:inherit; border:0; background:none; color:inherit; cursor:pointer; }
   .slh-standing button:focus-visible { outline:2px solid var(--cl-accent,#0284c7); outline-offset:-2px; }
   .slh-standing .dismiss { margin-left:auto; min-width:40px; height:40px; font-size:25px; border-radius:50%; }
-  .slh-standing dl { display:grid; grid-template-columns:repeat(3,1fr); gap:3px 6px; text-align:center;
-    padding:12px 4px; background:color-mix(in srgb,var(--cl-accent,#0284c7) 8%,transparent); border-radius:12px; }
-  .slh-standing dl > div { display:grid; grid-template-rows:subgrid; grid-row:span 2; align-items:center; }
-  .slh-standing dt, .slh-standing small, .slh-standing p { font-size:12px; color:var(--cl-text-2, inherit); }
-  .slh-standing dd { font-size:16px; font-weight:700; margin:0 0 4px; }
-  .slh-standing h4 { margin:16px 0 4px; font-size:14px; }
-  .slh-standing .fixture { width:100%; display:grid; grid-template-columns:1fr auto 1fr; gap:4px 10px;
-    align-items:center; text-align:center; font-size:13px; padding:8px 0; border-bottom:1px solid var(--cl-divider,#8884); }
-  .slh-standing .fixture small { grid-column:1/-1; }
-  .slh-standing .fixture span { text-align:right; }
-  .slh-standing .fixture span:last-child { text-align:left; }
-  .slh-standing .fixture:disabled { cursor:default; }
-  .slh-standing button:enabled:hover { background:#8882; }
+  .slh-standing dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:14px 0}
+  .slh-standing dl>div{display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:10px 12px;border-radius:11px}
+  .slh-standing .A{--tone:color-mix(in srgb,var(--cl-accent) 70%,var(--cl-text))}
+  .slh-standing dt{font-size:12px;font-weight:600}
+  .slh-standing dd{font-size:21px;font-weight:750;margin:0}
+  .slh-standing small,.slh-standing p{font-size:12px;color:var(--cl-text-2)}
+  .slh-standing .recent h4{margin:0 auto 0 0!important}
+  .slh-standing button.dismiss:hover{background:#8882}
+  @media(max-width:440px){
+    .slh-standing section{padding:10px}.slh-standing header{margin-top:-10px}
+    .slh-standing dl{gap:5px}.slh-standing dl>div{padding:8px}.slh-standing dt{font-size:11px}
+    .slh-standing dd{font-size:18px}.slh-standing .recent{gap:4px}
+  }
 `;

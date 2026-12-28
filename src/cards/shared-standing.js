@@ -1,7 +1,10 @@
 // Shared league-standing label, row normalization, sanity checks, and sorting
 // with generic head-to-head tiebreaker resolution.
 import { detectMatchStatusCode, parseScoreValue, sameTeamRef, extractSeasonContext, filterItemsByContext } from './shared-match-result.js';
-import { matchIdentity, matchTimestamp } from './shared-match-order.js';
+import {normalizeArchiveMatch} from './shared-archive-model.js';
+import {matchCount} from './shared-modules.js';
+import {displayCompetitionName} from './shared-competition.js';
+import { isFinishedMatch, matchIdentity, matchTimestamp } from './shared-match-order.js';
 
 // An integration entry must identify a unique competition calendar.
 export function competitionSchedule(states, attrs, explicitId) {
@@ -37,26 +40,68 @@ export function standingsMatches(states, attrs, explicitId) {
   return scopedStandingsMatches(attrs, standingsSource(states, attrs, explicitId));
 }
 
-// Only inspect the calendar when a row is opened. Do not query another team's schedule.
-export function standingFixtures(row, matches) {
+// A hub schedule overlaps matches, previous_matches and upcoming_matches.
+// Partition once, before choosing a featured event and slicing either side.
+function partitionFixtures(row, matches, previous, upcoming) {
   const seen = new Set();
   const past = [], live = [], next = [];
   for (const match of matches) {
-    if (!['home', 'away'].some(side => sameTeamRef(row, {
+    if (!match) continue;
+    if (row && !['home', 'away'].some(side => sameTeamRef(row, {
       id: match[side + '_id'] ?? match[side + '_team_id'], name: match[side + '_team'],
     }))) continue;
     const key = matchIdentity(match);
     if (seen.has(key)) continue;
     const status = detectMatchStatusCode(match);
     if (['FT', 'AET', 'PEN'].includes(status)) past.push(match);
+    else if (status === 'UNKNOWN' && isFinishedMatch(match)) past.push({...match, state:'post'});
     else if (status === 'LIVE') live.push(match);
     else if (status === 'PRE') next.push(match);
     else continue;
     seen.add(key);
   }
   const byTime = (a, b) => (matchTimestamp(a) ?? Infinity) - (matchTimestamp(b) ?? Infinity);
-  return {past: past.sort((a, b) => (matchTimestamp(b) ?? 0) - (matchTimestamp(a) ?? 0)).slice(0, 5),
-    live, next: next.sort(byTime).slice(0, 5)};
+  return {past: past.sort((a, b) => (matchTimestamp(b) ?? 0) - (matchTimestamp(a) ?? 0)).slice(0, previous),
+    live: live.sort(byTime), next: next.sort(byTime).slice(0, upcoming)};
+}
+
+export function standingFixtures(row, matches) {
+  return partitionFixtures(row, matches, 5, 5);
+}
+
+export function matchWindow(attrs, config, lang) {
+  const name = attrs.team_name || config.my_team || config.team;
+  const team = attrs.team_id || name ? {id: attrs.team_id, name} : null;
+  const slug = config.league_slug || attrs.league_slug;
+  const competition = (attrs.competitions || []).find(c => c.slug === slug);
+  const year = competition?.season_year ?? attrs.season_year;
+  // A mixed sensor's competition_code identifies the initial selection only.
+  const context = extractSeasonContext(attrs, {
+    season: config.season,
+    competitionCode: attrs.sensor_type === 'team_matches_mixed' ? slug || '' : undefined,
+  });
+  const legacy = [attrs.schedule_recent_matches, attrs.past_matches, attrs.match_archive,
+    [attrs.match, attrs.last_match, attrs.home_team ? attrs : null]]
+    .filter(Array.isArray).flat().filter(Boolean);
+  const all = [attrs.matches, attrs.previous_matches, attrs.upcoming_matches, [attrs.next_match], legacy]
+    .filter(Array.isArray).flat().filter(Boolean);
+  const pool = attrs.hub_domain === 'soccer_live_hub' ? all : all.map(normalizeArchiveMatch);
+  let scoped = filterItemsByContext(pool, context).filter(m => {
+    if (slug && (m.league_slug || attrs.sensor_type === 'team_matches_mixed') && slug !== m.league_slug) return false;
+    const edition = year ?? attrs.competitions?.find(c => c.slug === m.league_slug)?.season_year;
+    return !edition || !m.season_year || String(edition) === String(m.season_year);
+  });
+  const explicit = config.filter_competition;
+  const label = explicit || (config.all_competitions ? null : config.category);
+  if (!slug && label && (explicit || attrs.sensor_type === 'team_matches_mixed')) {
+    const key = text => String(displayCompetitionName(text, lang) || text || '').trim().toLowerCase();
+    const filtered = scoped.filter(m => key(m.league_name || m.competition_name) === key(label));
+    if (filtered.length || explicit) scoped = filtered;
+  }
+  const count = matchCount(config,'upcoming');
+  const {past,live,next} = partitionFixtures(team, scoped, matchCount(config,'previous'), count + 1);
+  const main = live[0] || next.shift();
+  return {past, main, next: next.slice(0, count), team};
 }
 
 export function standingText(match, side, t) {

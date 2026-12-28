@@ -66,7 +66,7 @@ export function renderGameDetails(match, translate, sections) {
       ? html`<p role="status" class="slh-game-info">${translate(status === 'loading' ? 'ui.loading' : 'popup.load_error')}</p>`
       : ''}
     ${pending || sections.some(Boolean) ? sections
-      : html`<div class="lmp-empty-info" role="status">ℹ️ ${translate('last_match.details_unavailable')}</div>`}`;
+      : html`<div class="lmp-empty-info" role="status">ℹ️ ${translate('popup.details_unavailable')}</div>`}`;
 }
 
 export function renderTeamContext(match, translate) {

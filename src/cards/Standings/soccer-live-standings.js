@@ -3,12 +3,12 @@ import { LitElement, html, css } from "lit";
 import { t, resolveLang } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { renderSyncStatus } from "../card-error.js";
-import { raceModel } from "../shared-race-model.js";
+import {competitionView} from '../shared-competition-view.js';
+import '../Bracket/soccer-live-bracket.js';
 import { claimLiveEvent, liveEventToast } from '../shared-live-event.js';
-import { sortStandingsRows } from '../shared-standing.js';
-import { teamMatchesName } from '../shared-match-result.js';
+import { sortStandingsRows, standingFixtures } from '../shared-standing.js';
+import { teamMatchesName, isTeamResultForSide } from '../shared-match-result.js';
 import { formatGroupLabel, localizeTeamName } from '../shared-localization.js';
-import { resolveRoundInfo } from '../Bracket/bracket-model.js';
 
 // Generate an inclusive integer range
 const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
@@ -85,7 +85,6 @@ const ZONE_PRESETS = {
     match: (code, entity) => code === 'fifa.world' || entity.includes('fifa_world_cup') || entity.includes('world_cup'),
     champions: [1, 2], europa: [3], conference: [], relegation: 'bottom1',
     kind: 'cup_group',
-    hero: { icon: '🏆', accent: 'world_cup' },
     labels: {
       champions: 'zone.qualified',
       europa: 'zone.third_place_playoff',
@@ -98,7 +97,6 @@ const ZONE_PRESETS = {
     match: (code, entity) => code === 'uefa.euro' || entity.includes('uefa_euro') || entity.includes('european_championship'),
     champions: [1, 2], europa: [3], conference: [], relegation: 'bottom1',
     kind: 'cup_group',
-    hero: { icon: '⭐', accent: 'uefa_euro' },
     labels: {
       champions: 'zone.qualified',
       europa: 'zone.third_place_playoff',
@@ -111,7 +109,6 @@ const ZONE_PRESETS = {
     match: (code, entity) => code === 'conmebol.america' || entity.includes('copa_america') || entity.includes('conmebol_america'),
     champions: [1, 2], europa: [], conference: [], relegation: 'bottom2',
     kind: 'cup_group',
-    hero: { icon: '🏆', accent: 'copa_america' },
     labels: {
       champions: 'zone.qualified',
       europa: null,
@@ -130,8 +127,8 @@ class SoccerLiveStandingsCard extends LitElement {
     return {
       hass: {},
       _config: {},
+      _view: {},
       maxTeamsVisible: { type: Number },
-      hideHeader: { type: Boolean },
       selectedGroup: { type: String },
       showEventToasts: { type: Boolean },
       highlightTeam: { type: String },
@@ -151,13 +148,14 @@ class SoccerLiveStandingsCard extends LitElement {
     if (!config.entity) {
       throw new Error("Entity required");
     }
+    if (this._config?.entity !== config.entity || this._config?.matches_entity !== config.matches_entity ||
+        this._config?.initial_view !== config.initial_view) this._view = config.initial_view;
     this._config = config;
     applySkin(this, config);
     this.maxTeamsVisible = config.max_teams_visible ? config.max_teams_visible : 10;
-    this.hideHeader = config.hide_header !== false;
     this.selectedGroup = config.selected_group || '';
     this.showEventToasts = config.show_event_toasts === true;
-    this.highlightTeam = (config.highlight_team || config.my_team || '').toLowerCase();
+    this.highlightTeam = config.highlight === false ? '' : (config.highlight_team || config.my_team || '').toLowerCase();
     this.showStats = config.show_stats !== false;
     this.showGoalsFor = config.show_goals_for === true;
     this.compactMode = config.compact_mode === true;
@@ -277,7 +275,6 @@ class SoccerLiveStandingsCard extends LitElement {
     return {
       entity: "sensor.soccer_live_standings_",
       max_teams_visible: 10,
-      hide_header: false,
       selected_group: '',
       show_event_toasts: false,
     };
@@ -340,34 +337,6 @@ class SoccerLiveStandingsCard extends LitElement {
     return false;
   }
 
-  _translatePhase(phase) {
-    if (!phase) return '';
-    const lower = String(phase).trim().toLowerCase();
-    const map = {
-      'regular-season': this._t('phase.regular_season'),
-      'regular season': this._t('phase.regular_season'),
-      'group-stage': this._t('phase.group_stage'),
-      'group stage': this._t('phase.group_stage'),
-      'league-phase': this._t('phase.league_phase'),
-      'league phase': this._t('phase.league_phase'),
-      'playoffs': this._t('phase.playoffs'),
-    };
-    if (map[lower]) return map[lower];
-    const info = resolveRoundInfo(phase);
-    if (info.key) return this._t(info.key, info.vars);
-    return info.fallback || phase;
-  }
-
-  _shouldShowPhase(phase) {
-    if (!phase) return false;
-    const lower = String(phase).toLowerCase();
-    if (lower === 'regular-season') return false;
-    // Group names that contain a year are season identifiers, not meaningful
-    // phase labels (e.g. "2025-2026 Dutch Eredivisie" duplicates seasonName).
-    if (/\d{4}/.test(phase)) return false;
-    return true;
-  }
-
   _isCupGroupStage() {
     const zones = this._getZoneConfig();
     return zones && zones.kind === 'cup_group';
@@ -421,8 +390,50 @@ class SoccerLiveStandingsCard extends LitElement {
     const entityId = this._config.entity;
     const stateObj = this.hass.states[entityId];
     if (!stateObj) return html`<ha-card class="empty">${this._t('generic.unknown_entity')}: ${entityId}</ha-card>`;
-    if (this._config.card_type === 'race' || this._config.standings_view === 'race') return this._renderRace(stateObj);
+    const view = competitionView(this.hass.states, this._config);
+    this._teamDialog.bind(view);
+    const table = view.groups.length > 0;
+    const knockout = view.rounds.length > 0;
+    if (!table && !knockout) {
+      return renderSyncStatus(view.attrs.sync_status, key=>this._t(key)) ||
+        html`<p role="status">${this._t('ui.no_standings_data')}</p>`;
+    }
+    const showRounds = knockout && (!table || this._view === 'knockout');
+    return html`
+      ${table && knockout ? html`<nav class="standings-views">
+        <button type="button" aria-pressed=${!showRounds} @click=${()=>this._view='table'}>
+          ${this._t(view.groups.length > 1 ? 'hub.groups' : 'card.standings')}</button>
+        <button type="button" aria-pressed=${showRounds} @click=${()=>this._view='knockout'}>
+          ${this._t('bracket.tab_bracket')}</button>
+      </nav>` : ''}
+      ${showRounds ? html`<soccer-live-rounds .config=${this._config} .hass=${this.hass} .view=${view}></soccer-live-rounds>`
+        : this._renderTable({attributes:view.table},view.groups,view.matches)}
+    `;
+  }
 
+  _form(team) {
+    if (!this._formMatches) return '';
+    const matches = this._formIndex && team.team_id != null
+      ? this._formIndex.get(String(team.team_id)) || [] : this._formMatches;
+    const results = standingFixtures(team, matches).past.map(m =>
+      isTeamResultForSide(m, {id:team.team_id,name:team.team_name})).filter(Boolean);
+    const label = results.map(r => this._t('form.' + r)).join(' ');
+    return results.length ? html`<span class="recent-form" title=${label} aria-label=${label}>
+      ${results.map(r => html`<i class=${r}></i>`)}</span>` : '';
+  }
+
+  _renderTable(stateObj,standingsGroups,groupMatches) {
+    this._formMatches = this._config.show_form === false || !groupMatches.length ? null : groupMatches;
+    this._formIndex = null;
+    if (this._formMatches?.every(m => m.home_id && m.away_id)) {
+      this._formIndex = new Map();
+      for (const match of groupMatches) {
+        for (const id of [String(match.home_id), String(match.away_id)]) {
+          if (!this._formIndex.has(id)) this._formIndex.set(id, []);
+          this._formIndex.get(id).push(match);
+        }
+      }
+    }
     const rawSeasonName = stateObj.attributes.season || '';
     const leagueAbbr = stateObj.attributes.league_abbreviation && stateObj.attributes.league_abbreviation !== 'N/A'
       ? stateObj.attributes.league_abbreviation : null;
@@ -430,8 +441,6 @@ class SoccerLiveStandingsCard extends LitElement {
     const seasonName = leagueAbbr && stateObj.attributes.league_name
       ? rawSeasonName.replace(stateObj.attributes.league_name, leagueAbbr).trim()
       : rawSeasonName;
-    const standingsGroups = stateObj.attributes.standings_groups || [];
-    const groupMatches = this._teamDialog.table(stateObj.attributes);
     const showAllGroups = !this.selectedGroup && standingsGroups.length > 1;
     const standingsGroup = this._currentGroup(standingsGroups);
     const visibleGroups = showAllGroups ? standingsGroups : [standingsGroup].filter(Boolean);
@@ -439,6 +448,10 @@ class SoccerLiveStandingsCard extends LitElement {
       const scoped = groupMatches.filter(m => !m.group || !g.name || String(m.group).toLowerCase() === String(g.name).toLowerCase());
       return {name: g.name, standings: this._sortStandings(g.standings || [], scoped)};
     });
+    if (showAllGroups && this.highlightTeam) {
+      const mine = sortedGroups.findIndex(g=>g.standings.some(r=>teamMatchesName(r.team_name,this.highlightTeam)));
+      if (mine > 0) sortedGroups.unshift(...sortedGroups.splice(mine,1));
+    }
     const filteredStandings = sortedGroups[0]?.standings || [];
 
     const total = filteredStandings.length;
@@ -452,11 +465,6 @@ class SoccerLiveStandingsCard extends LitElement {
     const tableHeight = maxVisible * 48 + 50;
 
     const allRows = showAllGroups ? sortedGroups.flatMap(g => g.standings) : filteredStandings;
-
-    // Positie van het uitgelichte team
-    const highlightPos = this.highlightTeam
-      ? (allRows.find(t => teamMatchesName(t.team_name, this.highlightTeam)) || {}).rank
-      : null;
 
     // Seizoenstotalen
     const totalGames = Math.round(
@@ -505,50 +513,6 @@ class SoccerLiveStandingsCard extends LitElement {
         ${this._renderLegend(standingsGroup, filteredStandings)}
       </ha-card>
     `;
-  }
-
-  _renderRace(stateObj) {
-    const team = this._config.highlight_team || this._config.my_team || '';
-    const model = raceModel(stateObj.attributes, team);
-    if (!model) {
-      return renderSyncStatus(stateObj.attributes.sync_status, key => this._t(key))
-        || html`<ha-card class="empty">${this._t('ui.no_standings_data')}</ha-card>`;
-    }
-    const rows = model.tracked
-      ? model.rows.filter(row => Math.abs(Number(row.rank) - Number(model.tracked.rank)) <= 2)
-      : model.rows.slice(0, 6);
-    const maxPoints = Math.max(...rows.map(row => row.maximum), 1);
-    const trajectory = model.trajectory.slice(-12);
-    return html`<ha-card class="race-card">
-      <header class="race-head"><span>🏁</span><div><small>${this._t('card.race')}</small><h2>${stateObj.attributes.league_name || model.group}</h2></div><b>${stateObj.attributes.season || ''}</b></header>
-      ${model.tracked ? html`<section class="race-focus">
-        ${model.tracked.team_logo ? html`<img src=${model.tracked.team_logo} alt="">` : ''}
-        <div><strong>${model.tracked.team_name}</strong><small>#${model.tracked.rank} · ${model.tracked.points} ${this._t('col.points')}</small></div>
-        <span>${model.tracked.gapLeader ? `−${model.tracked.gapLeader}` : this._t('race.leader')}</span>
-      </section>` : ''}
-      <div class="race-list">${rows.map(row => html`<div class=${row === model.tracked ? 'tracked' : ''}>
-        <b>${row.rank}</b><span>${row.team_name}<i style="width:${Math.max(3, row.points / maxPoints * 100)}%"></i></span>
-        <strong>${row.points}</strong><small>${row.maximum} ${this._t('race.maximum')}</small>
-      </div>`)}</div>
-      ${model.tracked && (model.tracked.gamesInHand || model.tracked.projected !== model.tracked.points || model.tracked.title_clinched || model.tracked.title_possible || model.tracked.europe_secured || model.tracked.relegation_safe) ? html`
-        <section class="race-projection">
-          ${model.tracked.gamesInHand ? html`<span>${this._t('race.games_in_hand', { n: model.tracked.gamesInHand })}</span>` : ''}
-          <span>${this._t('race.projected_points', { n: model.tracked.projected })}</span>
-          ${model.tracked.scenarios ? html`<span>${this._t('race.next_scenarios', {
-            win: model.tracked.scenarios.win,
-            draw: model.tracked.scenarios.draw,
-            loss: model.tracked.scenarios.loss,
-          })}</span>` : ''}
-          ${model.tracked.title_clinched ? html`<span>🏆 ${this._t('race.title_clinched')}</span>` : ''}
-          ${!model.tracked.title_clinched && model.tracked.title_possible ? html`<span>${this._t('race.magic_points', { n: model.tracked.magic_points_title })}</span>` : ''}
-          ${model.tracked.europe_secured ? html`<span>✓ ${this._t('race.europe_secured')}</span>` : ''}
-          ${model.tracked.relegation_safe ? html`<span>✓ ${this._t('race.relegation_safe')}</span>` : ''}
-        </section>` : ''}
-      ${trajectory.length > 1 ? html`<section class="trajectory"><small>${this._t('race.trajectory')}</small><div>
-        ${trajectory.map(point => html`<span title="${point.date || ''}: #${point.rank}"><i style="height:${Math.max(12, 100 - ((point.rank - 1) / Math.max(1, model.rows.length - 1)) * 88)}%"></i><b>${point.rank}</b></span>`)}
-      </div></section>` : ''}
-      <footer>${this._t('race.remaining', { n: model.tracked?.remaining ?? model.rows[0]?.remaining ?? 0 })}</footer>
-    </ha-card>`;
   }
 
   _renderFullTable(standings, total, groupName) {
@@ -606,9 +570,9 @@ class SoccerLiveStandingsCard extends LitElement {
               <tr @click=${() => this._teamDialog.open(team, groupName)} class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
                 <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
                 <td class="team-cell">
-                  <img src="${team.team_logo}" alt="${displayTeam}" />
+                  ${team.team_logo && team.team_logo !== 'N/A' ? html`<img src="${team.team_logo}" alt="" />` : ''}
                   <div class="tname-group">
-                    <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}</button>
+                    <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}${this._form(team)}</button>
                     ${this.showGoalsFor && team.goals_for && parseInt(team.goals_for) >= 0 ? html`<span class="goals-for-hint">⚽ ${team.goals_for}</span>` : ''}
                   </div>
                 </td>
@@ -653,8 +617,8 @@ class SoccerLiveStandingsCard extends LitElement {
               <tr @click=${() => this._teamDialog.open(team, groupName)} class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
                 <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
                 <td class="team-cell">
-                  <img src="${team.team_logo}" alt="${displayTeam}" />
-                  <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}</button>
+                  ${team.team_logo && team.team_logo !== 'N/A' ? html`<img src="${team.team_logo}" alt="" />` : ''}
+                  <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}${this._form(team)}</button>
                 </td>
                 <td class="${gdClass}">${gdLabel}</td>
                 <td class="points-cell">${team.points ?? '-'}</td>
@@ -663,57 +627,6 @@ class SoccerLiveStandingsCard extends LitElement {
           })}
         </tbody>
       </table>
-    `;
-  }
-
-  _renderHeader(stateObj, seasonName, standingsGroup, standingsGroups, showAllGroups, highlightPos) {
-    const zones = this._getZoneConfig();
-    const isCupGroup = this._isCupGroupStage();
-    const hero = zones && zones.hero ? zones.hero : null;
-
-    const leagueAbbr = stateObj.attributes.league_abbreviation && stateObj.attributes.league_abbreviation !== 'N/A'
-      ? stateObj.attributes.league_abbreviation : null;
-
-    // Seizoensjaar extraheren ("2026-27 Eredivisie" → "2026-27")
-    const seasonYear = leagueAbbr && seasonName
-      ? seasonName.replace(leagueAbbr, '').trim()
-      : (seasonName && seasonName.toLowerCase() !== 'n/a' ? seasonName : '');
-
-    const phaseLabel = showAllGroups
-      ? this._t('phase.group_stage')
-      : (this._shouldShowPhase(standingsGroup && standingsGroup.name)
-          ? this._translatePhase(standingsGroup.name)
-          : '');
-
-    // Sub: toon "Stand" alleen als de h2 de abbreviation toont (anders is "Stand" al de h2)
-    const subParts = [];
-    if (leagueAbbr) subParts.push(this._t('card.standings'));
-    if (seasonYear) subParts.push(seasonYear);
-    if (phaseLabel) subParts.push(phaseLabel);
-
-    // Count groups and total teams (useful for group-stage tournaments)
-    let totalTeams = 0;
-    if (showAllGroups) {
-      for (const g of standingsGroups) {
-        totalTeams += (g.standings || []).filter(t => t.rank != null).length;
-      }
-    }
-
-    return html`
-      <div class="top-bar ${isCupGroup ? 'top-bar-cup' : ''} ${hero ? `accent-${hero.accent}` : ''}">
-        ${hero && hero.icon ? html`<div class="hero-icon">${hero.icon}</div>` : ''}
-        <div class="league-title">
-          <h2>${leagueAbbr || stateObj.state}</h2>
-          <div class="sub">${subParts.join(' · ')}</div>
-        </div>
-        ${highlightPos ? html`<span class="highlight-pos-badge">${highlightPos}e</span>` : ''}
-        ${showAllGroups && isCupGroup ? html`
-          <div class="hero-badges">
-            <span class="badge">${standingsGroups.length} ${this._t('hero.groups')}</span>
-            <span class="badge">${totalTeams} ${this._t('hero.teams')}</span>
-          </div>
-        ` : ''}
-      </div>
     `;
   }
 
@@ -799,100 +712,6 @@ class SoccerLiveStandingsCard extends LitElement {
         color: var(--cl-text-2);
       }
 
-      .top-bar {
-        position: relative;
-        padding: 20px 18px;
-        background:
-          linear-gradient(135deg, rgba(var(--cl-accent-rgb),0.15), rgba(var(--cl-accent-2-rgb),0.10) 60%, transparent);
-        border-bottom: 1px solid var(--cl-divider);
-        overflow: hidden;
-      }
-      .top-bar::before {
-        content: '⚽';
-        position: absolute;
-        right: -10px; top: -10px;
-        font-size: 90px;
-        opacity: 0.06;
-        transform: rotate(15deg);
-      }
-      .top-bar-cup {
-        padding: 28px 22px 22px;
-        background:
-          radial-gradient(circle at 20% 20%, rgba(var(--cl-accent-rgb, 2,132,199),0.30), transparent 55%),
-          radial-gradient(circle at 80% 60%, rgba(var(--cl-accent-2-rgb),0.20), transparent 50%),
-          linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0));
-      }
-      .top-bar-cup::before { display: none; }
-      .top-bar-cup .hero-icon {
-        position: absolute;
-        right: 14px; top: 14px;
-        font-size: 56px;
-        line-height: 1;
-        opacity: 0.95;
-        filter: drop-shadow(0 4px 12px rgba(0,0,0,0.45));
-      }
-      .top-bar-cup h2 {
-        font-size: 24px;
-        letter-spacing: -0.04em;
-      }
-      .top-bar-cup .sub {
-        font-size: 13px;
-        margin-top: 6px;
-        letter-spacing: 0.02em;
-      }
-      .top-bar.accent-world_cup {
-        background:
-          radial-gradient(circle at 20% 20%, rgba(251,191,36,0.22), transparent 55%),
-          radial-gradient(circle at 80% 60%, rgba(var(--cl-accent-rgb, 2,132,199),0.18), transparent 55%),
-          linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0));
-      }
-      .top-bar.accent-uefa_euro {
-        background:
-          radial-gradient(circle at 20% 20%, rgba(59,130,246,0.30), transparent 55%),
-          radial-gradient(circle at 80% 60%, rgba(251,191,36,0.18), transparent 55%),
-          linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0));
-      }
-      .top-bar.accent-copa_america {
-        background:
-          radial-gradient(circle at 20% 20%, rgba(16,185,129,0.25), transparent 55%),
-          radial-gradient(circle at 80% 60%, rgba(245,158,11,0.20), transparent 55%),
-          linear-gradient(135deg, rgba(255,255,255,0.04), rgba(255,255,255,0));
-      }
-      .hero-badges {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-top: 12px;
-      }
-      .hero-badges .badge {
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        padding: 4px 10px;
-        border-radius: 999px;
-        background: rgba(255,255,255,0.10);
-        border: 1px solid rgba(255,255,255,0.12);
-        color: var(--cl-text);
-        backdrop-filter: blur(8px);
-      }
-      .top-bar h2 {
-        margin: 0;
-        font-size: 20px;
-        font-weight: 900;
-        letter-spacing: -0.03em;
-        background: linear-gradient(135deg, var(--cl-text), var(--cl-accent));
-        -webkit-background-clip: text;
-        background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-      .top-bar .sub {
-        color: var(--cl-text-2);
-        font-size: 12px;
-        margin-top: 4px;
-        font-weight: 500;
-      }
-
       .table-wrap {
         overflow-y: auto;
       }
@@ -950,17 +769,6 @@ class SoccerLiveStandingsCard extends LitElement {
       .preseason-icon { font-size: 16px; }
 
       .standings-table tbody td:first-child { padding-left: 14px; text-align: left; }
-      .highlight-pos-badge {
-        flex-shrink: 0;
-        background: linear-gradient(135deg, var(--cl-accent), var(--cl-accent-2));
-        color: white;
-        font-size: 12px;
-        font-weight: 900;
-        padding: 4px 10px;
-        border-radius: 999px;
-        box-shadow: 0 2px 10px rgba(var(--cl-accent-rgb),0.4);
-        letter-spacing: -0.01em;
-      }
       .season-stats {
         display: flex; align-items: center; gap: 8px;
         padding: 8px 16px;
@@ -1205,11 +1013,36 @@ class SoccerLiveStandingsCard extends LitElement {
         90%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
         100% { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
       }
-      .race-card{padding:16px;background:var(--cl-bg);color:var(--cl-text)}.race-head{display:flex;align-items:center;gap:9px}.race-head>span{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:var(--cl-accent-soft)}.race-head div{flex:1}.race-head small{color:var(--cl-text-2);font-size:8px;font-weight:800;text-transform:uppercase}.race-head h2{margin:2px 0 0;font-size:16px}.race-head>b{color:var(--cl-text-2);font-size:9px}.race-focus{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:9px;margin:13px 0;padding:11px;border:1px solid var(--cl-divider);border-radius:12px;background:var(--cl-surface)}.race-focus img{width:40px;height:40px;object-fit:contain}.race-focus div{display:grid;gap:3px}.race-focus small{color:var(--cl-text-2);font-size:9px}.race-focus>span{color:var(--cl-accent);font-weight:900}.race-list{display:grid}.race-list>div{display:grid;grid-template-columns:22px 1fr 28px 64px;align-items:center;gap:7px;padding:8px 4px;border-bottom:1px solid var(--cl-divider);font-size:10px}.race-list>div.tracked{background:var(--cl-accent-soft);border-radius:8px}.race-list span{display:grid;gap:4px}.race-list i{display:block;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--cl-accent),var(--cl-accent-2))}.race-list strong{text-align:right}.race-list small{color:var(--cl-text-2);text-align:right;font-size:8px}.race-projection{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.race-projection span{padding:5px 8px;border:1px solid var(--cl-divider);border-radius:999px;background:var(--cl-surface);color:var(--cl-text-2);font-size:8px;font-weight:800}.trajectory{margin-top:12px;padding:10px;border-radius:10px;background:var(--cl-surface)}.trajectory>small{color:var(--cl-text-2);font-size:8px;text-transform:uppercase}.trajectory>div{display:flex;align-items:end;gap:4px;height:64px;margin-top:7px}.trajectory span{display:grid;grid-template-rows:1fr auto;align-items:end;flex:1;height:100%;text-align:center}.trajectory i{display:block;border-radius:3px 3px 0 0;background:var(--cl-accent);opacity:.75}.trajectory b{font-size:7px;color:var(--cl-text-2)}.race-card footer{margin-top:9px;color:var(--cl-text-2);font-size:8px;text-align:right}
+      .standings-views{display:flex;flex-wrap:wrap;gap:8px;padding:12px 14px}
+      .standings-views button{font:inherit;font-weight:650;font-size:12px;background:var(--cl-divider);color:var(--cl-text);
+        padding:7px 14px;border:1px solid var(--cl-divider);border-radius:18px;cursor:pointer}
+      .standings-views button[aria-pressed=true]{background:var(--cl-accent);color:#fff}
+      .recent-form{display:flex;gap:3px;margin-top:4px}
+      .recent-form i{height:6px;width:6px;border-radius:50%;background:#94a3b8}
+      .recent-form .W{background:#10ac75}.recent-form .L{background:#ea5761}
+      .standings-table .team-cell .team-link{height:auto;white-space:normal;line-height:1.26;max-width:none;overflow-wrap:anywhere;text-align:left}
+      .standings-table tr:has(.team-link):hover{background:var(--cl-divider)}
+      .groups-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+      :host{container-type:inline-size}
+      @container(max-width:480px){
+        .standings-table td,.standings-table th{padding:8px 3px!important;font-size:11.5px!important}
+        .standings-table .team-cell .team-link{font-size:12px!important}.team-cell{gap:5px!important;min-width:0!important}
+        .rank-cell,.rank-num{min-width:14px!important;width:17px!important}
+        .standings-table .team-cell img{width:19px!important;height:19px!important}
+      }
     `];
   }
 }
 
 if (!customElements.get("soccer-live-standings")) {
   customElements.define("soccer-live-standings", SoccerLiveStandingsCard);
+}
+
+// Old direct YAML cards resolve to the same implementation without another picker entry.
+for (const name of ['soccer-live-mini-standings','soccer-live-bracket']) {
+  if (!customElements.get(name)) customElements.define(name, class extends SoccerLiveStandingsCard {
+    setConfig(config) {
+      super.setConfig(name.endsWith('bracket') ? {initial_view:'knockout', ...config} : config);
+    }
+  });
 }

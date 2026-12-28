@@ -1,3 +1,7 @@
+import { localizeTeamName } from './shared-localization.js';
+import { displayCompetitionName } from './shared-competition.js';
+import { resolveRoundInfo } from './Bracket/bracket-model.js';
+import { historicalH2H } from './shared-archive-model.js';
 import { html, render } from 'lit';
 import { t, formatMatchDate, formatDateOnly, parseMatchDate, resolveLang } from '../i18n.js';
 import { scoreText, shootoutText, finalStatusText } from './shared-score.js';
@@ -161,10 +165,14 @@ export class MatchDialog {
     const logo = url => url && url !== 'N/A' ? html`
       <img class="popup-logo" src=${url} alt="" @error=${e => { e.target.style.display = 'none'; }}
            @load=${e => { e.target.style.display = ''; }}>` : '';
+    const competition = displayCompetitionName(m.league_name || this.source?.league_name || '', this.lang);
+    const phase = resolveRoundInfo(m.season_info || m.round || '');
+    const subtitle = [competition, phase.key ? translate(phase.key, phase.vars) : ''].filter(Boolean).join(' · ');
     const timeline = renderPopupTimeline(m, { translate, prefix: 'popup' });
     const details = renderGameDetails(m, translate, [
       renderPopupStats(m, translate),
       timeline ? '' : this._renderPopupEventGroups(m),
+      this._renderRatings(m),
       renderPopupLineup(m, { translate, prefix: 'popup' }),
       timeline,
       this._renderPopupH2H(m),
@@ -181,12 +189,15 @@ export class MatchDialog {
         @click="${e => { if (e.target === e.currentTarget) this.close(); }}"
       >
         <div class="popup-box" @click="${e => e.stopPropagation()}">
-          <h3 class="popup-title" tabindex="-1" autofocus>${this._t('popup.match_details')}</h3>
+          <h3 class="popup-title" tabindex="-1" autofocus>${this._t('popup.match_details')}
+            <button type="button" class="popup-dismiss" aria-label=${translate('generic.close')} @click=${() => this.close()}>×</button>
+          </h3>
+          ${subtitle ? html`<div class="slh-game-info">${subtitle}</div>` : ''}
           ${this._renderLegs()}
           <div class="popup-score-row">
             <div class="popup-team-col">
               ${logo(m.home_logo)}
-              <div class="popup-team-name">${m.home_team}</div>
+              <div class="popup-team-name">${localizeTeamName(m.home_team,this.lang)}</div>
             </div>
             <div class="popup-score-center">
               <div class="popup-score">${isPre ? this._t('match.vs') : html`${scoreText(m.home_score, '-')}<span class="popup-score-sep"> - </span>${scoreText(m.away_score, '-')}`}</div>
@@ -194,7 +205,7 @@ export class MatchDialog {
             </div>
             <div class="popup-team-col">
               ${logo(m.away_logo)}
-              <div class="popup-team-name">${m.away_team}</div>
+              <div class="popup-team-name">${localizeTeamName(m.away_team,this.lang)}</div>
             </div>
           </div>
           ${isFt && date ? html`<div class="slh-game-info">${date}</div>` : ''}
@@ -251,15 +262,14 @@ export class MatchDialog {
           margin: auto;
           box-sizing: border-box;
         }
+        .popup-dismiss{margin-left:auto;background:none;color:var(--cl-text);font-size:24px;min-width:36px;height:36px;border-radius:50%;border:0;cursor:pointer}
+        .popup-dismiss:hover{background:var(--cl-divider)}
+        .lmp-potm,.lmp-rated-row{display:flex;align-items:center;gap:8px;padding:5px 0}
+        .lmp-rating{margin-left:auto;color:white;padding:2px 6px;border-radius:6px}
+        .lmp-potm-label{color:var(--cl-accent)}
         .popup-title {
-          margin: 0 0 20px;
-          font-size: 22px;
-          font-weight: 800;
-          letter-spacing: -0.02em;
-          background: linear-gradient(135deg, var(--cl-accent, #0284c7), var(--cl-accent-2, #0f172a));
-          -webkit-background-clip: text;
-          background-clip: text;
-          -webkit-text-fill-color: transparent;
+          position:sticky;top:0;z-index:3;display:flex;align-items:center;
+          background:var(--cl-bg);margin:0 0 10px;font-size:17px;font-weight:750;
         }
         .popup-legs { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
         .popup-legs button { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 12px; background: transparent; color: inherit; border: 1px solid var(--cl-divider); cursor: pointer; }
@@ -337,10 +347,57 @@ export class MatchDialog {
     `;
   }
 
+  _ratingChip(rating) {
+    const n = parseFloat(rating);
+    if (!Number.isFinite(n)) return "";
+    const bg = n >= 8 ? "#1f9d55" : n >= 7 ? "#4a9e2f" : n >= 6 ? "#c98a00" : "#c0392b";
+    return html`<span class="lmp-rating" style="background:${bg}">${n.toFixed(1)}</span>`;
+  }
+
+  _renderRatings(match) {
+    const potm = match.player_of_the_match;
+    const rated = Array.isArray(match.top_rated_players) ? match.top_rated_players : [];
+    if (!potm && !rated.length) return "";
+    return html`
+      <div class="mp-section">
+        <h5 class="mp-section-title">${this._t("popup.ratings")}</h5>
+        ${potm && (potm.name || potm.player) ? html`
+          <div class="lmp-potm">
+            <span class="lmp-potm-label">⭐ ${this._t("popup.player_of_match")}</span>
+            <span class="lmp-potm-name">${potm.name || potm.player}</span>
+            ${this._ratingChip(potm.rating)}
+          </div>` : ""}
+        ${rated.length ? html`
+          <div class="lmp-ratings">
+            ${rated.slice(0, 6).map(p => html`
+              <div class="lmp-rated">
+                ${p.photo ? html`<img src="${p.photo}" alt="" loading="lazy" @error=${e => e.target.style.display = "none"}>` : ""}
+                <span class="lmp-rated-name">${p.short_name || p.name}</span>
+                ${p.position ? html`<small class="lmp-rated-pos">${p.position}</small>` : ""}
+                ${this._ratingChip(p.rating)}
+              </div>`)}
+          </div>` : ""}
+      </div>`;
+  }
+
   _renderPopupH2H(m) {
-    const h2h = m.head_to_head || [];
+    const source = this.source || {};
+    const previous = m.head_to_head?.length ? m.head_to_head : historicalH2H(
+      [...(source.matches || []), ...(source.previous_matches || []), ...(source.match_archive || [])]
+        .filter(g => g.state === 'post'), m.home_team, m.away_team);
+    const kickoff = parseMatchDate(m.date_iso || m.date);
+    const seen = new Set();
+    const h2h = previous.filter(g => {
+      if (!g || (g.event_id != null && String(g.event_id) === String(m.event_id))) return false;
+      const date = parseMatchDate(g.date_iso || g.date);
+      if (date && kickoff && date >= kickoff) return false;
+      const key = g.event_id || g.date_iso || g.date;
+      if (key && seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
     if (!h2h.length) return '';
-    const records = h2h.map(g => headToHeadResult(g, m.home_team));
+    const records = h2h.map(g => headToHeadResult(g, {id:m.home_id, name:m.home_team}));
     const hw = records.filter(r => r.result === 'W').length;
     const dr = records.filter(r => r.result === 'D').length;
     const aw = records.filter(r => r.result === 'L').length;
@@ -353,9 +410,9 @@ export class MatchDialog {
       <div class="popup-section popup-section-h2h">
         <h5 class="popup-section-title h2h">${this._t('popup.h2h')} (${h2h.length})</h5>
         <div class="popup-h2h-summary">
-          <span><strong class="popup-h2h-num">${hw}</strong> ${m.home_team || ''}</span>
+          <span><strong class="popup-h2h-num">${hw}</strong> ${localizeTeamName(m.home_team,lang)}</span>
           <span class="popup-h2h-draw">${dr} ${this._t('match.draw') || 'D'}</span>
-          <span>${m.away_team || ''} <strong class="popup-h2h-num">${aw}</strong></span>
+          <span>${localizeTeamName(m.away_team,lang)} <strong class="popup-h2h-num">${aw}</strong></span>
         </div>
         <div class="popup-h2h-bar">
           <div class="popup-h2h-seg home" style="width:${hPct}%"></div>
@@ -370,9 +427,9 @@ export class MatchDialog {
             const dt = parsedDate ? parsedDate.toLocaleDateString(lang) : '';
             return html`
               <li class="popup-h2h-row">
-                <span class="popup-h2h-team ${outcome.winnerSide === 'home' ? 'winner' : ''}">${g.home_team}</span>
+                <span class="popup-h2h-team ${outcome.winnerSide === 'home' ? 'winner' : ''}">${localizeTeamName(g.home_team,lang)}</span>
                 <span class="popup-h2h-score">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}${pens ? html`<br><small>${pens}</small>` : ''}</span>
-                <span class="popup-h2h-team away ${outcome.winnerSide === 'away' ? 'winner' : ''}">${g.away_team}</span>
+                <span class="popup-h2h-team away ${outcome.winnerSide === 'away' ? 'winner' : ''}">${localizeTeamName(g.away_team,lang)}</span>
               </li>
               <li class="popup-h2h-date">${dt}</li>`;
           })}

@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.2.0
+
+- Simplify the editor to Matches and Standings. Read older dashboard configurations without rewriting saved YAML.
+- Choose zero to five results and future fixtures on either side of the featured live or next match. Keep the venue and optional TV sensor.
+- Switch between tables, groups and knockout rounds when the competition has both phases. Open the schedule and match reports from the same card.
+- Show coloured team records, recent form, badges and interactive fixtures in a responsive team sheet.
+- Remove weather, race projections and the separate form and last-match views. Season history settings are unchanged.
+- Clean up the unused prediction, odds and injury helpers from earlier releases.
+
 ## v4.1.0
 
 - Open any team from full, compact, mini and group standings. View its competition record, last five results and next five fixtures without adding a team or sensor.

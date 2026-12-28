@@ -526,13 +526,10 @@
     };
 
     const cards = [
-      ["Team", "team", { entity: "sensor.preview_team", show_previous_matches: true, show_form_trend: true }],
-      ["Last Match", "last-match", { entity: "sensor.preview_team" }],
-      ["Team Form", "team-form", { entity: "sensor.preview_team", team_name: "Netherlands" }],
+      ["Matches", "team", { entity: "sensor.preview_team", previous_count: 5, upcoming_count: 5 }],
       ["Standings", "standings", { entity: "sensor.preview_standings", max_teams_visible: 4 }],
-      ["Mini Standings", "mini-standings", { entity: "sensor.preview_standings", max_rows: 4, highlight_team: "Netherlands" }],
-      ["Bracket · List", "bracket", { entity: "sensor.preview_bracket" }, "wide"],
-      ["Bracket · World Cup + Groups + Schedule", "bracket", { entity: "sensor.preview_bracket_wk", my_team: "Netherlands", groups_entity: "sensor.preview_bracket_groups", matches_entity: "sensor.preview_bracket_matches" }, "wide"],
+      ["Standings · Knockouts", "standings", { entity: "sensor.preview_bracket", initial_view:"knockout" }, "wide"],
+      ["Standings · World Cup", "standings", { entity: "sensor.preview_bracket_wk", my_team: "Netherlands", groups_entity: "sensor.preview_bracket_groups", matches_entity: "sensor.preview_bracket_matches" }, "wide"],
       ["Team · long names / no logos", "team", { entity: "sensor.preview_missing_logos" }, "wide"],
     ];
 

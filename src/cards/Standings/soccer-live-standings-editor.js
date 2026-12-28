@@ -2,7 +2,6 @@ import { LitElement, html } from 'lit';
 import { t, resolveLang } from '../../i18n.js';
 import { editorStyles, renderLanguageControl, soccerEntityIds } from '../editor-helper.js';
 import { renderSkinControls } from '../skin-editor.js';
-import { displayCompetitionName } from '../shared-competition.js';
 import { formatGroupLabel } from '../shared-localization.js';
 
 class SoccerLiveStandingsEditor extends LitElement {
@@ -25,7 +24,8 @@ class SoccerLiveStandingsEditor extends LitElement {
 
   setConfig(config) {
     if (!config) throw new Error('Invalid configuration');
-    this._config = { ...config };
+    const {style,tree_show_playoffs,...options} = config;
+    this._config = options;
   }
 
   _t(key) { return t(key, resolveLang(this.hass, this._config)); }
@@ -58,17 +58,11 @@ class SoccerLiveStandingsEditor extends LitElement {
     if (value === this._config.entity) return;
     const nextConfig = { ...this._config, entity: value };
 
-    // Auto-update module title with competition name if generic
-    if (this.hass?.states?.[value]) {
-      const attrs = this.hass.states[value].attributes || {};
-      const leagueName = attrs.league_name || attrs.competition_name || '';
-      const compDisplay = displayCompetitionName(leagueName, resolveLang(this.hass, this._config)) || (attrs.league_abbreviation && attrs.league_abbreviation !== 'N/A' ? attrs.league_abbreviation : null);
-      const genericTitles = ['classificação', 'standings', 'stand', 'classifica', 'classement', 'clasificación', 'tabelle'];
-      if (compDisplay && (!nextConfig.title || genericTitles.includes(nextConfig.title.trim().toLowerCase()))) {
-        nextConfig.title = compDisplay;
-      }
-    }
-
+    delete nextConfig.matches_entity;
+    delete nextConfig.groups_entity;
+    delete nextConfig.rounds_entity;
+    delete nextConfig.selected_group;
+    delete nextConfig.league_slug;
     this._fireConfigChanged(nextConfig);
   }
 
@@ -110,21 +104,12 @@ class SoccerLiveStandingsEditor extends LitElement {
     this._fireConfigChanged({ ...this._config, [key]: value });
   }
 
-  _viewChanged(ev) {
-    const next = { ...this._config };
-    if (ev.target.value === 'race') next.standings_view = 'race';
-    else delete next.standings_view;
-    // Convert the old visible Race type to the equivalent Standings mode.
-    if (next.card_type === 'race') next.card_type = 'standings';
-    this._fireConfigChanged(next);
-  }
-
   _fetchEntities() {
     if (!this.hass) return;
     this.entities = soccerEntityIds(this.hass, {
-      sensorTypes: ['standings', 'team_matches_mixed', 'team_match', 'team_matches'],
+      sensorTypes: ['standings','match_day','bracket','cup'],
       includes: ['standings', 'classifica', 'classificação', 'tabela', 'liga', 'league', 'todos', 'todas'],
-      excludes: ['melhores_marcadores', 'scorers', 'top_scorers', 'quadro_eliminatorio', 'bracket', 'noticias', 'news'],
+      excludes: ['melhores_marcadores', 'scorers', 'top_scorers', 'noticias', 'news'],
     });
   }
 
@@ -162,13 +147,20 @@ class SoccerLiveStandingsEditor extends LitElement {
 
         <h3>${this._t("editor.settings")}</h3>
         <div>
-          <label class="field-label">${this._t('editor.standings_mode')}</label>
-          <select @change=${this._viewChanged}>
-            <option value="table" ?selected=${this._config.card_type !== 'race' && this._config.standings_view !== 'race'}>${this._t('editor.standings_table')}</option>
-            <option value="race" ?selected=${this._config.card_type === 'race' || this._config.standings_view === 'race'}>${this._t('editor.standings_race')}</option>
+          <label class="field-label">${this._t('editor.matches_entity')}</label>
+          <select data-config-value="matches_entity" @change=${this._selectChanged}>
+            <option value="" .selected=${!this._config.matches_entity}>${this._t('hub.auto')}</option>
+            ${this.entities.filter(id=>this.hass.states[id]?.attributes?.sensor_type!=='standings').map(id=>
+              html`<option value=${id} .selected=${id===this._config.matches_entity}>${id}</option>`)}
           </select>
         </div>
-        <div>
+        <div class="option"><label>${this._t('hub.highlight')}</label>
+          <ha-switch .checked=${this._config.highlight !== false} data-config-value="highlight" @change=${this._switchChanged}></ha-switch>
+        </div>
+        <div class="option"><label>${this._t('hub.form')}</label>
+          <ha-switch .checked=${this._config.show_form !== false} data-config-value="show_form" @change=${this._switchChanged}></ha-switch>
+        </div>
+        <div ?hidden=${this.groups.length < 2}>
           <label class="field-label">${this._t('editor.standings_group')}</label>
           <select @change=${this._groupChanged}>
             <option value="" ?selected=${!this._config.selected_group}>— ${this._t('editor.all_groups')} —</option>
@@ -184,9 +176,6 @@ class SoccerLiveStandingsEditor extends LitElement {
             .value=${this._config.max_teams_visible || 10}
             data-config-value="max_teams_visible" @change=${this._numberChanged} />
         </div>
-
-
-
         <div class="option">
           <label>${this._t('editor.show_season_totals')}</label>
           <ha-switch .checked=${this._config.show_stats !== false}

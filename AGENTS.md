@@ -10,9 +10,9 @@
 ## Arquitetura e âmbito
 
 - `src/soccer-live-hub.js` é a entrada do cartão Lovelace e do editor. O tipo principal é `custom:soccer-live-hub`. Preserva os nomes de compatibilidade e configurações existentes.
-- Os seis módulos ativos são `team`, `standings`, `mini-standings`, `last-match`, `team-form` e `bracket`. Mantém as vistas por separadores e em pilha. Preserva o alinhamento, os eventos e o calendário integrados nos cartões.
+- Os dois módulos ativos são Jogos (`team`) e Classificação (`standings`). Mantém as vistas por separadores e em pilha. Preserva os alinhamentos, eventos, classificações por grupos, eliminatórias e calendário integrados. Os identificadores antigos são apenas para migração.
 - Foram retirados módulos independentes de notícias, marcadores, contagem decrescente, calendário, competições da equipa, arquivo, clube, diagnóstico, várias equipas, ticker, centro de jogo, alinhamentos e cronologia, bem como opções de previsões, odds e lesões. Só os reintroduzas se o utilizador o pedir.
-- A integração externa `rononline/soccerlive` fornece os sensores. `upstream` aponta para `rononline/soccerlive-card`. Avalia as alterações de origem individualmente e evita sincronizações integrais que recuperem módulos removidos.
+- A integração em `custom_components/soccer_live_hub` fornece os sensores da ESPN. `upstream` aponta para `rononline/soccerlive-card`. Avalia as alterações de origem individualmente e evita sincronizações integrais que recuperem módulos removidos.
 
 ## Dados e interface
 
@@ -21,7 +21,7 @@
 - Prefere identificadores oficiais e intervalos da época. Separa edições, competições, play-offs e jogos de classificação. Nunca deduzas uma ronda pelo tamanho ou posição da lista.
 - Respeita posições oficiais coerentes. Mantém a mesma interpretação dos desempates, resultados, prolongamentos e penáltis em todas as vistas. Distingue vencedores inferidos dos oficiais. Não inventes encontros, participantes ou marcadores.
 - Confirma o contexto dos sensores e da cache. Mantém a configuração explícita do utilizador. Evita reconstruir componentes ou percorrer todos os estados sem necessidade.
-- Usa `src/i18n.js` e os auxiliares de localização. Mantém os sete idiomas, a navegação por teclado, o contraste e a legibilidade em ecrãs estreitos.
+- Usa `src/i18n.js` e os auxiliares de localização. Mantém o português europeu e o inglês, a navegação por teclado, o contraste e a legibilidade em ecrãs estreitos.
 
 ## Verificação e publicação
 

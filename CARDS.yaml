@@ -1,55 +1,58 @@
-﻿# Soccer Live Hub — copy one YAML document into a Manual card.
-# Replace the example entity IDs. Use layout: tabs or stack.
-# Each module needs a unique id. Set team per module when tracking several teams.
+# Copy one YAML document into a Manual card. Replace the entity IDs.
+# The same mixed team calendar can be used in several competitions.
 type: custom:soccer-live-hub
 title: Football
 layout: tabs
 appearance: ha
-language: pt
 modules:
-  - id: next
+  - id: league_games
     type: team
     entity: sensor.example_team_matches
     team: FC Porto
-  - id: table
+    league_slug: por.1
+    category: Primeira Liga
+    previous_count: 5
+    upcoming_count: 5
+    hide_broadcasts: false
+    # broadcast_entity: sensor.example_tv_channel
+  - id: league_table
     type: standings
     entity: sensor.example_standings
     matches_entity: sensor.example_league_matches
     team: FC Porto
-  - id: compact
-    type: mini-standings
-    entity: sensor.example_standings
-    team: FC Porto
-    max_rows: 5
-  - id: last
-    type: last-match
+    league_slug: por.1
+    category: Primeira Liga
+    show_form: true
+  - id: cup_games
+    type: team
     entity: sensor.example_team_matches
     team: FC Porto
-  - id: form
-    type: team-form
-    entity: sensor.example_team_matches
-    team: FC Porto
-  - id: cup
-    type: bracket
+    league_slug: por.taca.portugal
+    category: Taça de Portugal
+    previous_count: 2
+    upcoming_count: 0
+  - id: cup_rounds
+    type: standings
     entity: sensor.example_cup_matches
     team: FC Porto
+    league_slug: por.taca.portugal
+    category: Taça de Portugal
 ---
-# Standalone knockout list with an explicit schedule and group tables.
+# Group standings and knockout rounds share the same competition calendar.
 type: custom:soccer-live-hub
-card_type: bracket
-entity: sensor.example_competition_matches
-matches_entity: sensor.example_competition_matches
-groups_entity: sensor.example_competition_standings
-language: pt
----
-# A cup without a dedicated bracket sensor. Use the full competition calendar.
-type: custom:soccer-live-hub
-card_type: bracket
-entity: sensor.example_cup_matches
----
-# Standalone team view. The entity should provide matches for the selected team.
-type: custom:soccer-live-hub
-card_type: team
-entity: sensor.example_team_matches
-team: FC Porto
+layout: stack
 appearance: dark
+modules:
+  - id: tournament
+    type: standings
+    entity: sensor.example_competition_standings
+    matches_entity: sensor.example_competition_matches
+    team: Portugal
+---
+# All competitions from a single team sensor.
+type: custom:soccer-live-hub
+modules:
+  - id: games
+    type: team
+    entity: sensor.example_team_matches
+    all_competitions: true

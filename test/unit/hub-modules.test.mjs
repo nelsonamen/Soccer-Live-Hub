@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { matchCount, normalizeHubConfig, suggestedModules } from '../../src/cards/shared-modules.js';
+import { matchWindow, standingFixtures } from '../../src/cards/shared-standing.js';
+import { competitionView } from '../../src/cards/shared-competition-view.js';
+
+const base = { team: 'FC Porto', category: 'Primeira Liga', entity: 'sensor.porto' };
+const league = { league_slug:'por.1', league_name:'Portuguese Primeira Liga', season_year:2026 };
+const game = (day, state, extra = {}) => ({
+  ...league, event_id:String(day), state, date_iso:new Date(Date.UTC(2026, 8, day)).toISOString(),
+  home_team:'FC Porto', away_team:'Benfica', home_id:'437', away_id:'1929', ...extra,
+});
+const mixed = {
+  team_name:'FC Porto', team_id:'437', sensor_type:'team_matches_mixed', competition_code:'por.1',
+  competitions:[{slug:'por.1',season_year:2026},{slug:'uefa.champions',season_year:2026}],
+};
+const ids = results => results.map(m => m.event_id);
+const state = attributes => ({attributes:{hub_domain:'soccer_live_hub', config_entry_id:'example', ...attributes}});
+
+test('upgrade merges old tabs in scope, keeps explicit settings, is immutable and idempotent', () => {
+  const modules = [
+    {...base,id:'a',type:'last-match'}, {...base,id:'b',type:'team-form'},
+    {...base,id:'c',type:'team',title:'Os azuis',show_previous_matches:false,broadcast_entity:'sensor.tv'},
+    {...base,id:'d',type:'team-form',category:'Taça'},
+    {...base,id:'e',type:'last-match',entity:'sensor.other'},
+  ];
+  const before = structuredClone(modules);
+  const config = normalizeHubConfig({layout:'stack', modules});
+  assert.deepEqual(modules, before);
+  assert.deepEqual(normalizeHubConfig(config), config);
+  assert.equal(config.layout, 'stack');
+  assert.deepEqual(config.modules.map(m => m.id), ['c','d','e']);
+  assert.deepEqual(config.modules[0], {...base,id:'c',type:'team',title:'Os azuis',previous_count:0,
+    upcoming_count:5,broadcast_entity:'sensor.tv'});
+  assert.equal(normalizeHubConfig({card_type:'custom:soccer-live-last-match',entity:'sensor.t'}).modules[0].entity,'sensor.t');
+});
+
+test('legacy tables and cups preserve the explicit schedule, group and round sources', () => {
+  const mini = {...base,type:'mini-standings',max_rows:4,default_group:'Group A'};
+  const single = normalizeHubConfig({modules:[mini]}).modules[0];
+  assert.equal(single.selected_group,'Group A');
+  assert.equal(single.max_teams_visible,4);
+  const full = normalizeHubConfig({modules:[mini,{...base,type:'standings'}]}).modules[0];
+  assert.equal(full.max_teams_visible,undefined);
+  assert.equal(full.selected_group,undefined);
+  const modules = ['race','mini-standings','standings'].map(type => ({...base, type, id:type}));
+  modules.push({...base, type:'bracket', entity:'sensor.rounds', groups_entity:base.entity,
+    matches_entity:'sensor.calendar',style:'tree'});
+  const [table,...others] = normalizeHubConfig({modules}).modules;
+  assert.equal(others.length,0);
+  assert.equal(table.id,'standings');
+  assert.equal(table.entity,base.entity);
+  assert.equal(table.matches_entity,'sensor.calendar');
+  assert.equal(table.rounds_entity,'sensor.rounds');
+  assert.equal(table.style,undefined);
+  assert.equal(normalizeHubConfig({modules:[modules.at(-1)]}).modules[0].initial_view,'knockout');
+});
+
+test('zero to five in either direction, featured event kept once despite overlapping sensors', () => {
+  const past = Array.from({length:7},(_,i)=>game(i+1,'post'));
+  const next = Array.from({length:7},(_,i)=>game(i+9,'pre'));
+  const attrs = {...mixed, matches:next, next_match:next[0], upcoming_matches:next.slice(1),
+    previous_matches:[...past,past[6]]};
+  for(let previous_count=0;previous_count<=5;previous_count++){
+    for(let upcoming_count=0;upcoming_count<=5;upcoming_count++){
+      const window = matchWindow(attrs,{previous_count,upcoming_count},'pt');
+      assert.deepEqual(ids(window.past),['7','6','5','4','3'].slice(0,previous_count));
+      assert.equal(window.main.event_id,'9');
+      assert.deepEqual(ids(window.next),['10','11','12','13','14'].slice(0,upcoming_count));
+    }
+  }
+  assert.equal(matchCount({previous_count:-1},'previous'),0);
+  assert.equal(matchCount({upcoming_count:9},'upcoming'),5);
+  const live = matchWindow({...attrs,matches:[...next,game(8,'in')]},{},'en');
+  assert.equal(live.main.event_id,'8');
+  assert.equal(new Set(ids([...live.past,live.main,...live.next])).size,11);
+  assert.equal(live.next[0].event_id,'9');
+});
+
+test('mixed schedule excludes other teams, unconfirmed leagues and different editions', () => {
+  const cup = {league_slug:'uefa.champions',competition_code:'uefa.champions'};
+  const matches = [game(1,'post'),game(2,'post',cup),game(3,'post',{...cup,season_year:2025}),
+    game(4,'post',{...cup,home_id:'123',home_team:'Other'}),game(5,'post',{league_slug:''}),
+    game(6,'post',{...cup,away_id:'437',home_id:'12',home_team:'Other',away_team:'FC Porto'})];
+  const scope = matchWindow({...mixed,matches},{league_slug:cup.league_slug},'pt');
+  assert.deepEqual(ids(scope.past),['6','2']);
+  assert.equal(scope.main,undefined);
+  assert.deepEqual(scope.next,[]);
+  assert.deepEqual(ids(matchWindow({...mixed,matches},{all_competitions:true},'pt').past),['6','5','2','1']);
+  assert.deepEqual(ids(standingFixtures({id:437,name:'FC Porto'},[matches[5],matches[5]]).past),['6']);
+});
+
+test('an archived result is still available, cancelled or postponed matches do not become results', () => {
+  const result = {id:25,date:'01-01-2020',home:'FC Porto',away:'Benfica',score:'2-1'};
+  const view = matchWindow({match_archive:[result],matches:[{...result,id:26,state:'pst'},
+    {...result,id:27,state:'cancelled'}]}, {},'pt');
+  assert.deepEqual(ids(view.past),[25]);
+  assert.equal(view.past[0].home_score,2);
+  assert.equal(view.past[0].away_score,1);
+});
+
+test('league titles and league phases do not turn a calendar into a knockout round', () => {
+  const matches = ['2026-27 Portuguese Primeira Liga','League Phase','Group Stage'].map((season_info,i) =>
+    game(i+1,'pre',{season_info}));
+  const states = {
+    'sensor.t':state({...league,sensor_type:'standings',standings_groups:[{standings:[]},{standings:[{team_name:'FC Porto'}]}]}),
+    'sensor.c':state({...league,sensor_type:'match_day',matches,previous_matches:matches}),
+  };
+  const lookup = () => competitionView(states,{entity:'sensor.t'});
+  assert.equal(lookup().groups.length,1);
+  assert.equal(lookup().rounds.length,0);
+  assert.equal(lookup().matches.length,3);
+  states['sensor.c'].attributes.matches = [...matches,game(4,'pre',{season_info:'Quarterfinals'})];
+  assert.equal(lookup().rounds.length,1);
+  assert.equal(lookup().rounds[0].ties.length,1);
+  states['sensor.t'].attributes.season_year = 2027;
+  assert.equal(lookup().rounds.length,0);
+  const cup = competitionView(states,{entity:'sensor.c'});
+  assert.equal(cup.groups.length,0);
+  assert.equal(cup.rounds.length,1);
+});
+
+test('new dashboards pair a tracked team with its own calendar or table in the same entry', () => {
+  const states = {'sensor.club':state(mixed),
+    'sensor.other':state({...league,sensor_type:'standings',config_entry_id:'elsewhere'}),
+    'sensor.table':state({...league,sensor_type:'standings'}),
+    'sensor.cup':state({league_slug:'uefa.champions',sensor_type:'match_day'})};
+  assert.deepEqual(suggestedModules(states).map(m => [m.type,m.entity,m.league_slug]),[
+    ['team','sensor.club','por.1'], ['standings','sensor.table','por.1'],
+    ['team','sensor.club','uefa.champions'], ['standings','sensor.cup','uefa.champions'],
+  ]);
+});

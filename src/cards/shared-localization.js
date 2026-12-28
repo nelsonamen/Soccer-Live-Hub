@@ -65,6 +65,10 @@ export function formatGroupLabel(name, translateFn, totalGroups = 1) {
 // Compact ISO 3166-1 alpha-2 map for UEFA + major international national teams.
 // Browser-native Intl.DisplayNames resolves localised names across all 7 languages.
 const COUNTRY_NAME_TO_ISO = {
+  'south africa':'ZA', qatar:'QA', paraguay:'PY', ecuador:'EC', 'ivory coast':'CI',
+  curacao:'CW', tunisia:'TN', iran:'IR', 'new zealand':'NZ', 'saudi arabia':'SA',
+  'cape verde':'CV', iraq:'IQ', algeria:'DZ', jordan:'JO', uzbekistan:'UZ',
+  'congo dr':'CD', panama:'PA', ghana:'GH',
   albania: 'AL', andorra: 'AD', armenia: 'AM', austria: 'AT', azerbaijan: 'AZ',
   belarus: 'BY', belgium: 'BE', 'bosnia and herzegovina': 'BA', 'bosnia-herzegovina': 'BA', bosnia: 'BA',
   bulgaria: 'BG', croatia: 'HR', cyprus: 'CY', czechia: 'CZ', 'czech republic': 'CZ',

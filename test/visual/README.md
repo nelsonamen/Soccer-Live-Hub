@@ -1,10 +1,8 @@
 # Browser & visual layout tests
 
-Playwright verification suite covering all Soccer Live Hub cards (`team`,
-`standings`, `mini-standings`, `last-match`, `team-form`, `bracket`), the
-modular `soccer-live-hub` wrapper and editor, skins (`dark`, `light`, `ha`),
-sync states, and the Google-style Tournament Bracket interactions (sticky round
-tabs, dynamic height adjustment, snap-to-Final, and Cup stage localization).
+Playwright covers the Matches and Standings modules, legacy configurations,
+the Hub editor, skins, mobile layouts, sync states, team and match dialogs,
+knockout rounds and schedule navigation.
 
 ## Run
 

@@ -99,6 +99,9 @@ const COMPETITION_ALIASES = {
 };
 
 const LOCALIZED_COMPETITION_NAMES = {
+  'fifa world cup': {pt:'Mundial'},
+  'uefa european championship': {pt:'Europeu'},
+  'uefa nations league': {pt:'Liga das Nações'},
   'uefa champions league': { pt: 'Liga dos Campeões', es: 'Liga de Campeones', fr: 'Ligue des Champions', de: 'Champions League', it: 'Champions League', nl: 'Champions League' },
   'champions league': { pt: 'Liga dos Campeões', es: 'Liga de Campeones', fr: 'Ligue des Champions', de: 'Champions League', it: 'Champions League', nl: 'Champions League' },
   'uefa europa league': { pt: 'Liga Europa', es: 'Liga Europa', fr: 'Ligue Europa', de: 'Europa League', it: 'Europa League', nl: 'Europa League' },

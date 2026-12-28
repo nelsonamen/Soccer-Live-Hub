@@ -1,25 +1,21 @@
-import { LitElement, html, css, nothing } from "lit";
+import { LitElement, html, css } from "lit";
 import { t, resolveLang, parseMatchDate, formatDateOnly } from "../../i18n.js";
 import { scoreText, shootoutText } from "../shared-score.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { resolveCompact } from "../../skin-config.js";
-import { normalizeCssColor } from "../../skin-colors.js";
-import { renderWeatherBadge, weatherBadgeStyles } from "../weather-badge.js";
 import { renderLoading, spinnerStyles } from "../loading-spinner.js";
 import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from "../card-error.js";
 import { OfflineCache } from "../offline-cache.js";
 import { soccerHeaderStyles } from '../shared-header.js';
 import { renderMatchMeta, matchMetaStyles } from '../shared-match-meta.js';
-import { standingText } from '../shared-standing.js';
+import { fixtureStyles, fixtureList } from '../shared-fixtures.js';
+import { standingText, matchWindow } from '../shared-standing.js';
 import { EVENT_I18N } from '../shared-event-i18n.js';
-import { displayCompetitionName, resolveCompetitionLogo, pickLeagueInfo } from '../shared-competition.js';
 import { kickoffDurationParts } from '../shared-match-popup-model.js';
 import { MatchDialog } from '../shared-match-dialog.js';
 import { hubLiveEvents, claimLiveEvent, liveEventToast } from '../shared-live-event.js';
-import { teamMatchesName, resolveMatchOutcome, headToHeadResult } from '../shared-match-result.js';
+import { teamMatchesName, headToHeadResult } from '../shared-match-result.js';
 import { localizeTeamName } from '../shared-localization.js';
-import { matchTimestamp } from '../shared-match-order.js';
-import { resolveRoundInfo } from '../Bracket/bracket-model.js';
 
 /**
  * Soccer Live Team Card
@@ -37,7 +33,7 @@ import { resolveRoundInfo } from '../Bracket/bracket-model.js';
  *
  * @method render() - Renders the card with match info, stats, and popups
  * @method updated(changedProperties) - Handles property changes, refreshes match details
- * @method _getMatch(stateObj) - Extracts primary match from state attributes
+ * @method _pickFeaturedMatch(attributes) - Finds the live or next match
  */
 class SoccerLiveTeamCard extends LitElement {
   static get properties() {
@@ -54,8 +50,6 @@ class SoccerLiveTeamCard extends LitElement {
       _toastVariant: { type: String },
       showEventToasts: { type: Boolean },
       myTeam: { type: String },
-      showPreviousMatches: { type: Boolean },
-      showFormTrend: { type: Boolean },
       compact: { type: Boolean },
     };
   }
@@ -64,15 +58,14 @@ class SoccerLiveTeamCard extends LitElement {
     if (!config.entity) {
       throw new Error("Entity required");
     }
-    if (this._config?.entity !== config.entity) this._dialog.close();
+    if (this._config?.entity !== config.entity || this._config?.league_slug !== config.league_slug) this._dialog.close();
     this._config = config;
     applySkin(this, config);
     const scoreSize = ['big', 'huge'].includes(config.score_size) ? config.score_size : 'normal';
     this.setAttribute('data-score', scoreSize);
-    this._isLoading = true;
+    this._isLoading = !this.hass?.states?.[config.entity];
     this._loadingStarted = Date.now();
     this.myTeam = (config.my_team || '').toLowerCase();
-    this.showPreviousMatches = config.show_previous_matches === true;
     this.compact = config.compact === true;
     if (!this._animationTimers) this._animationTimers = [];
   }
@@ -81,56 +74,8 @@ class SoccerLiveTeamCard extends LitElement {
     return t(key, resolveLang(this.hass, this._config), vars);
   }
 
-  _translatePhase(phase) {
-    if (!phase) return '';
-    const map = {
-      'regular-season': this._t('phase.regular_season'),
-      'regular season': this._t('phase.regular_season'),
-      'group-stage': this._t('phase.group_stage'),
-      'group stage': this._t('phase.group_stage'),
-      'league-phase': this._t('phase.league_phase'),
-      'league phase': this._t('phase.league_phase'),
-      'playoffs': this._t('phase.playoffs'),
-    };
-    const direct = map[String(phase).toLowerCase()];
-    if (direct) return direct;
-    const info = resolveRoundInfo(phase);
-    if (info.key) return this._t(info.key, info.vars);
-    return info.fallback || phase;
-  }
-
-  _shouldShowPhase(phase) {
-    if (!phase) return false;
-    const lower = String(phase).toLowerCase().trim();
-    if (lower === 'regular-season' || lower === 'regular season') return false;
-    return true;
-  }
-
   _pickFeaturedMatch(attributes) {
-    const matches = attributes?.matches || [];
-    if (matches.length <= 1) return matches[0] || null;
-
-    let pool = matches;
-    const targetComp = (this._config?.filter_competition || this._config?.category || this._config?.competition || '').trim();
-    if (targetComp && (attributes?.sensor_type === 'team_matches_mixed' || this._config?.filter_competition)) {
-      const lang = resolveLang(this.hass, this._config);
-      const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-      const targetKey = fold(displayCompetitionName(targetComp, lang) || targetComp);
-      const matched = matches.filter(m => {
-        const raw = m?.league_name || m?.competition_name || '';
-        const norm = fold(displayCompetitionName(raw, lang) || raw);
-        return norm && (norm === targetKey || norm.includes(targetKey) || targetKey.includes(norm));
-      });
-      if (matched.length) pool = matched;
-    }
-
-    const live = pool.find(m => m?.state === 'in');
-    if (live) return live;
-    const upcoming = pool
-      .filter(m => m?.state === 'pre')
-      .sort((a, b) => (matchTimestamp(a) || Infinity) - (matchTimestamp(b) || Infinity));
-    if (upcoming.length) return upcoming[0];
-    return pool[0];
+    return matchWindow(attributes, this._config, resolveLang(this.hass, this._config)).main;
   }
 
   connectedCallback() {
@@ -479,7 +424,11 @@ class SoccerLiveTeamCard extends LitElement {
         return renderCardError('⏱', this._t('ui.loading_timeout'), `${this._t('ui.entity_not_responding')}: ${this._config.entity}`, this._t('ui.check_integration'));
       return renderLoading(this._t('ui.loading'));
     }
-    if (!attributes || !attributes.matches || attributes.matches.length === 0) {
+    const lang = resolveLang(this.hass, this._config);
+    const {past, main, next, team} = matchWindow(attributes || {}, this._config, lang);
+    const list = (key, items) => fixtureList(this._t(key), items, team, lang,
+      m => this.showDetails(m), this.hass.config?.time_zone);
+    if (!main && !past.length && !attributes?.previous_matches?.length && !attributes?.matches?.length) {
       // First fetch in progress / provider or auth problem → show concrete text
       // instead of "off season", so an empty card isn't mistaken for a misconfig.
       return renderSyncStatusOrEmpty(attributes, (k) => this._t(k), () => {
@@ -495,36 +444,19 @@ class SoccerLiveTeamCard extends LitElement {
       });
     }
 
-    const match = this._pickFeaturedMatch(attributes);
-    const _leagueName = (match.league_name && match.league_name !== 'N/A' ? match.league_name : '') || '';
-    // league_info can list several of the team's competitions; pick the one that
-    // matches THIS match rather than blindly taking the first entry (which may
-    // be an unrelated friendly and would mislabel the card).
-    const leagueInfo = pickLeagueInfo(attributes.league_info, _leagueName);
-    const leagueLogo = resolveCompetitionLogo({
-      competitionName: _leagueName || (leagueInfo && leagueInfo.name) || '',
-      competitionLogo: (match.league_logo && match.league_logo !== 'N/A')
-        ? match.league_logo
-        : (leagueInfo && leagueInfo.logo_href),
-      fallbackLogo: null,
-      isFriendly: match.is_friendly,
-    });
+    return html`<ha-card class="fixtures-card">
+      ${list('team.previous_matches', past)}
+      ${main ? html`<h4 class="main-title">${this._t(main.state === 'in' ? 'status.live' : 'hub.next')}</h4>
+        ${this._renderMain(main, attributes, lang)}`
+        : html`<p class="no-next">${this._t('hub.no_next')}</p>`}
+      ${list('team.upcoming_matches', next)}
+    </ha-card>`;
+  }
+
+  _renderMain(match, attributes, lang) {
     const isLive = match.state === 'in';
     const isFinished = match.state === 'post';
     const showScore = isLive || isFinished;
-    const lang = resolveLang(this.hass, this._config);
-    // Prefer the match's own competition name (authoritative per match, like the
-    // Matches card) over league_info.abbreviation, which some providers fill with
-    // the country ("Netherlands") or a stale first-entry value.
-    const competitionLabelRaw = (match.league_name && match.league_name !== 'N/A')
-      ? match.league_name
-      : ((leagueInfo && leagueInfo.abbreviation && leagueInfo.abbreviation !== 'N/A')
-          ? leagueInfo.abbreviation
-          : (match.season_info && match.season_info !== 'N/A' && this._shouldShowPhase(match.season_info)
-              ? this._translatePhase(match.season_info)
-              : ''));
-    const competitionLabel = displayCompetitionName(competitionLabelRaw, lang);
-
     const homeRgb = this._hexToRgb(match.home_color);
     const awayRgb = this._hexToRgb(match.away_color);
     const heroBgStyle = (homeRgb || awayRgb) ? `background:
@@ -535,7 +467,7 @@ class SoccerLiveTeamCard extends LitElement {
     const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
 
     return html`
-      <ha-card class="${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}">
+      <ha-card class="featured ${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}">
         <div class="bg-logos">
           ${match.home_logo ? html`<div class="bg-logo home"><img src="${match.home_logo}" alt="" loading="lazy"></div>` : ''}
           ${match.away_logo ? html`<div class="bg-logo away"><img src="${match.away_logo}" alt="" loading="lazy"></div>` : ''}
@@ -582,168 +514,26 @@ class SoccerLiveTeamCard extends LitElement {
 
         ${isLive ? this._renderStatsRow(match) : ''}
 
-        ${this._config.hide_meta === true ? '' : renderMatchMeta(match, {
+        ${renderMatchMeta(match, {
           lang: resolveLang(this.hass, this._config),
           t: k => this._t(k),
-              weatherBadge: (this._config.show_weather !== false) ? renderWeatherBadge(match.weather) : null,
+
           // In compact mode the centre already shows the kick-off, so don't
           // repeat the date in the meta row (#18).
           showDate: !showScore && !this.compact,
           hideBroadcasts: this._config.hide_broadcasts === true,
         })}
-        ${showScore || (attributes.detail_service && match.event_id) ? html`
+        ${match.event_id || showScore || match.home_team ? html`
           <div class="meta-row details-row">
             <button class="info-btn" @click="${() => this.showDetails(match)}">${this._t('team.details')} ›</button>
           </div>
         ` : ''}
 
-        ${!this.compact && this.showPreviousMatches ? this._renderPreviousMatches(attributes.previous_matches, attributes.matches, this.myTeam || attributes.team_name) : ''}
-        ${!this.compact ? this._renderH2H(match.head_to_head, this.myTeam || attributes.team_name || match.home_team) : ''}
-        ${!this.compact ? this._renderUpcomingList(attributes.upcoming_matches, attributes.matches, this.myTeam || attributes.team_name) : ''}
+        ${!this.compact && match.head_to_head?.length ? html`<details class="meetings">
+          <summary>${this._t('team.h2h')} (${match.head_to_head.length})</summary>
+          ${this._renderH2H(match.head_to_head, this.myTeam || attributes.team_name || match.home_team)}
+        </details>` : ''}
       </ha-card>
-    `;
-  }
-
-  _relativeDate(dateStr) {
-    if (!dateStr) return '';
-    const parts = dateStr.split(' ');
-    const [day, month, year] = (parts[0] || '').split(/[-\/]/).map(Number);
-    if (!day || !month || !year) return parts[0] || '';
-    const match = new Date(year, month - 1, day);
-    const today = new Date(); today.setHours(0, 0, 0, 0);
-    const diff = Math.round((match - today) / 86400000);
-    if (diff === 1) return this._t('time.tomorrow');
-    if (diff <= 6 && diff > 1) return this._t('time.in_n_d', { n: diff });
-    const lang = resolveLang(this.hass, this._config);
-    const monthKey = `month.${month}`;
-    return `${day} ${this._t(monthKey)}`;
-  }
-
-  _teamBadge(abbrev, color, fallbackName) {
-    // Accept #rrggbb, bare rrggbb and rgb()/rgba(); fall back to the accent tint
-    // when the colour is missing or invalid.
-    const c = normalizeCssColor(color) || 'rgba(var(--cl-accent-rgb),0.7)';
-    const clean = (v) => (v && v !== 'N/A') ? v : '';
-    // Fall back to the team name (then '?') when there's no usable abbreviation,
-    // so an empty abbrev doesn't leave just a coloured marker.
-    const text = clean(abbrev) || clean(fallbackName) || '?';
-    return html`<span class="abbrev-badge" style="--team-c:${c}"><span class="abbrev-name">${text}</span></span>`;
-  }
-
-  _renderPreviousMatches(previousMatches, fallbackMatches, trackedTeam) {
-    const prev = previousMatches && previousMatches.length > 0
-      ? previousMatches.filter(m => m.state === 'post' || !m.state)
-      : (fallbackMatches ? fallbackMatches.filter(m => m.state === 'post').slice(-3).reverse() : []);
-    if (prev.length === 0) return '';
-    const tracked = (trackedTeam || '').toLowerCase();
-    return html`
-      <div class="upcoming-list">
-        <div class="upcoming-list-title">${this._t('team.previous_matches')}</div>
-        ${prev.map(m => {
-          const homeTracked = tracked && teamMatchesName(m.home_team, tracked);
-          const awayTracked = tracked && teamMatchesName(m.away_team, tracked);
-          const outcome = resolveMatchOutcome(m);
-          const homeWon = outcome.winnerSide === 'home';
-          const awayWon = outcome.winnerSide === 'away';
-          const pens = shootoutText(outcome, this._t('status.pen_short'));
-          const trackedWon = (homeTracked && homeWon) || (awayTracked && awayWon);
-          const trackedLost = (homeTracked && awayWon) || (awayTracked && homeWon);
-          const scoreClass = (homeTracked || awayTracked)
-            ? (trackedWon ? 'tw' : trackedLost ? 'tl' : 'draw')
-            : (homeWon ? 'home-win' : awayWon ? 'away-win' : 'draw');
-          const cleanStr = v => (v && v !== 'N/A') ? v : '';
-          const compLabel = displayCompetitionName(
-            cleanStr(m.league_abbrev) || cleanStr(m.league_abbreviation) || cleanStr(m.competition_abbreviation) || cleanStr(m.league_name),
-            resolveLang(this.hass, this._config)
-          );
-          return html`
-            <div class="upcoming-row">
-              <span class="upcoming-date">
-                ${formatDateOnly(m.date, resolveLang(this.hass, this._config)) || (m.date ? m.date.split(' ')[0] : '')}
-                <span class="upcoming-date-day prev-comp-label">${compLabel}</span>
-              </span>
-              <span class="upcoming-team home-side ${homeTracked ? 'tracked' : ''}">
-                ${m.home_logo ? html`<img src="${m.home_logo}" alt="" />` : ''}
-                ${this._teamBadge(m.home_abbrev, m.home_color, m.home_team)}
-              </span>
-              <span class="prev-score ${scoreClass}">
-                ${scoreText(m.home_score, '-')}-${scoreText(m.away_score, '-')}
-                ${pens ? html`<br><small>${pens}</small>` : ''}
-              </span>
-              <span class="upcoming-team away-side ${awayTracked ? 'tracked' : ''}">
-                ${this._teamBadge(m.away_abbrev, m.away_color, m.away_team)}
-                ${m.away_logo ? html`<img src="${m.away_logo}" alt="" />` : ''}
-              </span>
-            </div>
-          `;
-        })}
-      </div>
-    `;
-  }
-
-  _renderUpcomingList(upcomingMatches, fallbackMatches, trackedTeam) {
-    const upcoming = upcomingMatches && upcomingMatches.length > 0
-      ? upcomingMatches
-      : (fallbackMatches && fallbackMatches.length > 1
-          ? fallbackMatches.slice(1).filter(m => m.state === 'pre' || m.state === 'in').slice(0, 4)
-          : []);
-    if (upcoming.length === 0) return '';
-    const tracked = (trackedTeam || '').toLowerCase();
-    return html`
-      <div class="upcoming-list">
-        <div class="upcoming-list-title">${this._t('team.upcoming_matches')}</div>
-        ${upcoming.map(m => {
-          const homeTracked = tracked && teamMatchesName(m.home_team, tracked);
-          const awayTracked = tracked && teamMatchesName(m.away_team, tracked);
-          const isLiveRow = m.state === 'in';
-          const clickable = Boolean(m.head_to_head?.length ||
-            (m.event_id && this.hass.states[this._config.entity]?.attributes?.detail_service));
-          const cleanForm = v => (v && v !== 'N/A') ? v : '';
-          const oppForm = homeTracked ? cleanForm(m.away_form) : awayTracked ? cleanForm(m.home_form) : '';
-          const renderOppDots = (str, side) => {
-            if (!str) return '';
-            return html`<div class="upl-opp-form ${side}">
-              ${str.split('').slice(-5).map(c => {
-                const cls = c === 'W' ? 'w' : (c === 'L' || c === 'V') ? 'l' : 'd';
-                return html`<span class="upl-fd ${cls}"></span>`;
-              })}
-            </div>`;
-          };
-          const uplCompLabel = displayCompetitionName(
-            (m.league_name && m.league_name !== 'N/A') ? m.league_name : '',
-            resolveLang(this.hass, this._config)
-          );
-          return html`
-            <div class="upcoming-row ${clickable ? 'clickable' : ''}"
-                 role=${clickable ? 'button' : nothing} tabindex=${clickable ? 0 : nothing}
-                 @keydown=${e => {
-                   if (clickable && (e.key === 'Enter' || e.key === ' ')) {
-                     e.preventDefault();
-                     this.showDetails(m);
-                   }
-                 }}
-                 @click="${clickable ? () => this.showDetails(m) : null}">
-              <span class="upcoming-date">
-                ${m.date ? m.date.split(' ')[1] || '' : ''}
-                <span class="upcoming-date-day">${this._relativeDate(m.date)}</span>
-                ${uplCompLabel ? html`<span class="upl-comp-label">${uplCompLabel}</span>` : ''}
-              </span>
-              <span class="upcoming-team home-side ${homeTracked ? 'tracked' : ''}">
-                ${m.home_logo ? html`<img src="${m.home_logo}" alt="" />` : ''}
-                ${this._teamBadge(m.home_abbrev, m.home_color, m.home_team)}
-              </span>
-              ${isLiveRow
-                ? html`<span class="upcoming-live-score">${scoreText(m.home_score)}<span class="live-dot">●</span>${scoreText(m.away_score)}</span>`
-                : html`<span class="upcoming-vs">-</span>`
-              }
-              <span class="upcoming-team away-side ${awayTracked ? 'tracked' : ''}">
-                ${this._teamBadge(m.away_abbrev, m.away_color, m.away_team)}
-                ${m.away_logo ? html`<img src="${m.away_logo}" alt="" />` : ''}
-              </span>
-            </div>
-          `;
-        })}
-      </div>
     `;
   }
 
@@ -812,7 +602,7 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerHeaderStyles, matchMetaStyles, spinnerStyles, weatherBadgeStyles, css`
+    return [skinStyles, soccerHeaderStyles, matchMetaStyles, spinnerStyles, fixtureStyles, css`
       :host {
         --cl-green: #10b981;
         --cl-gold: #f59e0b;
@@ -1171,145 +961,36 @@ class SoccerLiveTeamCard extends LitElement {
         100% { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
       }
 
-      .upcoming-list {
-        border-top: 1px solid var(--cl-divider);
-        padding: 10px 16px 14px;
+      :host([data-hub-module]) ha-card.fixtures-card {padding:1px 14px!important}
+      :host([data-hub-module]) ha-card.featured {border-radius:14px!important;border:1px solid var(--cl-divider)!important;margin-bottom:14px!important}
+      ha-card.fixtures-card { display:block; padding:1px 14px; border:none; background:var(--cl-bg); box-shadow:none; }
+      ha-card.featured {display:block;border:1px solid var(--cl-divider);border-radius:14px;box-shadow:none;margin-bottom:14px}
+      .main-title{margin:14px 0 8px;color:var(--cl-text-2);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+      .no-next,.meetings{color:var(--cl-text-2);font-size:12px;text-align:center;padding:10px}
+      .meetings summary{cursor:pointer;color:var(--cl-accent);font-weight:600}
+      .meetings .upcoming-list-title{display:none}
+      .details-row{justify-content:center}
+      .stat-bar-label .away-val{color:var(--cl-text-2)}
+      .stat-bar-away{background:var(--cl-text-2)}
+      .scoreboard .team-name-big{white-space:normal;overflow-wrap:anywhere}
+      .fixtures-card .team-logo-big{width:53px;height:53px}
+      .fixtures-card .team-logo-wrap{width:60px;height:60px}
+      .fixtures-card .scoreboard{padding:18px 10px 10px}
+      .fixtures-card .info-btn{min-height:32px;padding:7px 22px;background:var(--cl-accent);box-shadow:none}
+      .fixtures-card .rec-d{color:var(--cl-text-2)}
+      .fixtures-card .stat-bar-label .away-val{color:var(--cl-text-2)}
+      .fixtures-card .stat-bar-away{background:var(--cl-text-2)}
+      .fixtures-card{container-type:inline-size}
+      @container(max-width:425px){
+        .fixtures-card .team-logo-big{width:44px;height:44px}
+        .fixtures-card .team-logo-wrap{width:48px;height:48px}
+        .fixtures-card .team-side,.fixtures-card .score-center{min-width:0}
+        .fixtures-card .team-name-big{font-size:13px}
+        .fixtures-card .scoreboard{gap:4px;grid-template-columns:1fr minmax(60px,auto) 1fr}
+        .fixtures-card .top-scorer{max-width:100%;box-sizing:border-box}
+        .fixtures-card .ts-name,.fixtures-card .clock,.fixtures-card .ts-label{font-size:10px;overflow-wrap:anywhere;white-space:normal}
+        .fixtures-card .score-numbers{font-size:25px}
       }
-      .upcoming-list-title {
-        font-size: 9px;
-        font-weight: 800;
-        text-transform: uppercase;
-        letter-spacing: 0.12em;
-        color: var(--cl-text-2);
-        margin-bottom: 8px;
-      }
-      .upcoming-row {
-        display: grid;
-        grid-template-columns: 52px 1fr 45px 1fr;
-        align-items: center;
-        gap: 6px;
-        padding: 6px 0;
-        border-bottom: 1px solid rgba(255,255,255,0.04);
-        font-size: 12px;
-      }
-      .upcoming-row:last-child { border-bottom: none; }
-      .upcoming-date {
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--cl-accent);
-        font-variant-numeric: tabular-nums;
-        display: flex;
-        flex-direction: column;
-        line-height: 1.3;
-        flex-shrink: 0;
-        white-space: nowrap;
-        min-width: 52px;
-      }
-      .upcoming-date-day {
-        font-size: 9px;
-        font-weight: 600;
-        color: var(--cl-text-2);
-      }
-      .upcoming-team {
-        display: flex; align-items: center; gap: 5px;
-        font-weight: 600;
-        color: var(--cl-text);
-        min-width: 0;
-        overflow: hidden;
-      }
-      /* Thuisploeg: rechts uitgelijnd — logo links, badge rechts richting het streepje */
-      .upcoming-team.home-side { justify-content: flex-end; }
-      /* Uitploeg: links uitgelijnd — badge links richting het streepje, logo rechts */
-      .upcoming-team.away-side { justify-content: flex-start; }
-      .upcoming-team img { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
-      /* Keep the tracked team readable on any skin (accent can be near-white on
-         light appearances): emphasise with weight + an accent underline stripe,
-         not an accent text colour. */
-      .upcoming-team.tracked .abbrev-badge {
-        font-weight: 800;
-        box-shadow: inset 0 -2px 0 var(--cl-accent-visible, var(--cl-accent, #0284c7));
-      }
-      .upcoming-row.clickable { cursor: pointer; }
-      .upcoming-row.clickable:hover { background: var(--cl-card-2); border-radius: 8px; }
-      .prev-comp-label { color: var(--cl-accent); opacity: 0.75; font-size: 8px; letter-spacing: 0.04em; text-transform: uppercase; display: block; max-width: 68px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
-      .upl-comp-label { color: var(--cl-text-2); font-size: 8px; letter-spacing: 0.03em; text-transform: uppercase; display: block; max-width: 68px; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
-      .upl-opp-form { grid-column: 1 / -1; display: flex; gap: 2px; margin-top: -3px; padding-bottom: 2px; }
-      .upl-opp-form.side-right { justify-content: flex-end; }
-      .upl-opp-form.side-left { justify-content: flex-start; padding-left: 58px; }
-      .upl-fd { width: 5px; height: 5px; border-radius: 50%; }
-      .upl-fd.w { background: var(--cl-green); }
-      .upl-fd.l { background: var(--cl-live); }
-      .upl-fd.d { background: var(--cl-text-2); opacity: 0.6; }
-      .form-trend-section {
-        border-top: 1px solid var(--cl-divider);
-        padding: 10px 16px 8px;
-      }
-      .form-trend-row {
-        display: flex; align-items: center; gap: 10px; margin-top: 6px;
-      }
-      .form-trend-dots { display: flex; gap: 4px; flex-wrap: wrap; }
-      .ft-dot {
-        width: 20px; height: 20px; border-radius: 5px;
-        display: flex; align-items: center; justify-content: center;
-        font-size: 9px; font-weight: 800; color: white; flex-shrink: 0;
-      }
-      .ft-dot.w { background: var(--cl-green); }
-      .ft-dot.d { background: var(--cl-gold); color: rgba(0,0,0,0.7); }
-      .ft-dot.l { background: var(--cl-live); }
-      .form-trend-summary {
-        font-size: 10px; font-weight: 700; color: var(--cl-text-2);
-        white-space: nowrap; flex-shrink: 0;
-      }
-      .prev-score {
-        font-size: 12px; font-weight: 900;
-        color: var(--cl-text-2);
-        text-align: center; min-width: 32px;
-        font-variant-numeric: tabular-nums;
-      }
-      .prev-score.home-win { color: var(--cl-green); }
-      .prev-score.away-win { color: var(--cl-live); }
-      .prev-score.tw { color: var(--cl-green); }
-      .prev-score.tl { color: var(--cl-live); }
-      .prev-score.draw { color: var(--cl-text-2); }
-      .upcoming-live-score {
-        font-size: 12px; font-weight: 900;
-        color: var(--cl-live);
-        text-align: center; min-width: 16px;
-        font-variant-numeric: tabular-nums;
-        display: flex; align-items: center; gap: 2px;
-      }
-      .live-dot { font-size: 7px; animation: live-blink 1s ease-in-out infinite; }
-      @keyframes live-blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
-      .team-name-big.my-team {
-        background: linear-gradient(135deg, var(--cl-text), var(--cl-accent));
-        -webkit-background-clip: text; background-clip: text;
-        -webkit-text-fill-color: transparent;
-      }
-      .upcoming-vs {
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--cl-text-2);
-        text-align: center;
-      }
-      /* Inline team name: a small team-colour marker + the name as plain text,
-         instead of a heavy coloured pill. */
-      .abbrev-badge {
-        display: inline-flex; align-items: center; gap: 5px;
-        font-size: 11px;
-        font-weight: 700;
-        color: var(--cl-text, #f8fafc);
-        letter-spacing: 0.01em;
-        min-width: 0;
-      }
-      .abbrev-badge::before {
-        content: '';
-        width: 7px; height: 7px; border-radius: 2px;
-        background: var(--team-c, var(--cl-accent, #0284c7));
-        flex-shrink: 0;
-      }
-      /* Keep long names (e.g. manual sensors that put a full name in the abbrev)
-         from breaking the row on narrow screens. */
-      .abbrev-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
       .h2h-section {
         border-top: 1px solid var(--cl-divider);
         padding: 10px 16px 14px;
@@ -1500,4 +1181,9 @@ class SoccerLiveTeamCard extends LitElement {
 
 if (!customElements.get("soccer-live-team")) {
   customElements.define("soccer-live-team", SoccerLiveTeamCard);
+}
+
+// Keep direct Lovelace references working without registering more cards.
+for (const name of ['soccer-live-last-match', 'soccer-live-team-form']) {
+  if (!customElements.get(name)) customElements.define(name, class extends SoccerLiveTeamCard {});
 }

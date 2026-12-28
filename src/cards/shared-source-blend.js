@@ -212,7 +212,7 @@ export function blendMatch(primary, secondary, primaryProvider = 'primary', seco
 
 const SOURCE_SECTIONS = {
   schedule: ['date', 'date_iso', 'venue', 'competition_name', 'league_name', 'broadcasts'],
-  preview: ['head_to_head', 'prediction', 'odds', 'injuries_home', 'injuries_away', 'weather'],
+  preview: ['head_to_head', 'prediction', 'odds', 'injuries_home', 'injuries_away'],
   lineup: ['lineup_home', 'lineup_away', 'formation_home', 'formation_away'],
   timeline: ['key_events', 'match_details'],
   statistics: ['home_statistics', 'away_statistics', 'momentum', 'shotmap'],
@@ -345,6 +345,12 @@ export function blendHassSources(hass, config) {
   }
   const secondaryIds = [...new Set(configured)]
     .filter(id => id && id !== primaryId && hass?.states?.[id]);
+
+  // Native standings and calendars already expose normalized event fields.
+  // Keep the original attribute object stable on unrelated HA updates.
+  if (!secondaryIds.length && !config?.broadcast && !config?.broadcast_entity &&
+      primary?.attributes?.hub_domain === 'soccer_live_hub' &&
+      ['standings','match_day'].includes(primary.attributes.sensor_type)) return hass;
 
   let attributes = primary?.attributes ? normalizeAttributes(primary.attributes) : {};
   if (config?.league_slug && attributes.hub_domain === 'soccer_live_hub' && attributes.sensor_type === 'team_matches_mixed') {

@@ -1,7 +1,7 @@
 import { html, css } from 'lit';
 import { formatMatchDateFull } from '../i18n.js';
 
-export const renderMatchMeta = (match, { lang = 'en', t = k => k, weatherBadge = null, showDate = false, hideBroadcasts = false } = {}) => {
+export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = false, hideBroadcasts = false } = {}) => {
   if (!match) return html``;
 
   const venue       = match.venue      && match.venue      !== 'N/A' ? match.venue      : '';
@@ -36,7 +36,7 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, weatherBadge =
       </div>
     ` : ''}
 
-    ${venueLabel || weatherBadge || showDate ? html`
+    ${venueLabel || showDate ? html`
       <div class="smm-venue-row">
         ${venueLabel ? html`
           <div class="smm-venue">
@@ -47,7 +47,6 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, weatherBadge =
             <span title="${neutralSite ? (t('ui.neutral_site') || 'Neutral venue') : ''}">${venueLabel}${neutralSite ? ' ⚖️' : ''}</span>
           </div>
         ` : ''}
-        ${weatherBadge ? weatherBadge : ''}
         ${showDate && match.date ? html`
           <div class="smm-date">
             <svg class="smm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
