@@ -1,12 +1,33 @@
 # Changelog
 
+<!-- The release workflow copies each version into GitHub and Home Assistant.
+     Use the two language sections below for new releases. -->
+
 ## v4.3.0
 
-- Choose competitions for each team under **Configure → Manage competitions by team**. Automatic discovery remains the default. Manual mode keeps new competitions unchecked and remembers selections across seasons.
-- Share calendars and tables across teams and independently followed competitions. Skip unused calendars, standings and live updates.
-- Hide disabled competition modules in tabbed and stacked cards. Restore them when re-enabled without changing the saved dashboard.
+<details>
+<summary><strong>Português (Portugal)</strong> · Competições por equipa</summary>
 
-Existing teams stay in automatic mode after the update. Before deselecting a competition, check any automations that use its calendar or table. Follow it separately to keep those sensors available.
+- Em **Configurar → Gerir competições por equipa**, escolhe as provas que queres seguir. Por exemplo, podes acompanhar Portugal apenas na Liga das Nações.
+- As equipas existentes continuam em modo automático. No modo manual, as escolhas mantêm-se entre épocas e as novas competições ficam por selecionar.
+- O cartão oculta os módulos das provas desmarcadas e volta a mostrá-los quando as reativas. A configuração do painel fica guardada.
+- As equipas partilham calendários e classificações. A integração deixa de pedir calendários, classificações e atualizações em direto das provas que ninguém acompanha.
+
+**Se usas automações**, verifica se dependem dos sensores da competição antes de a desmarcar. Podes adicionar a competição separadamente para manter esses sensores.
+
+</details>
+
+<details>
+<summary><strong>English</strong> · Competitions by team</summary>
+
+- Choose competitions under **Configure → Manage competitions by team**. For example, you can follow Portugal in the Nations League only.
+- Existing teams stay in automatic mode. Manual mode remembers your choices across seasons and leaves new competitions unchecked.
+- The card hides disabled modules and restores them when you re-enable a competition. Your dashboard settings are preserved.
+- Teams share calendars and standings. The integration skips ESPN requests for unused calendars, tables and live updates.
+
+**If you use automations**, check whether they depend on a competition's sensors before deselecting it. You can follow the competition separately to keep those sensors available.
+
+</details>
 
 ## v4.2.4
 
