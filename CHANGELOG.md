@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.2.3
+
+- Show an amber pause badge when ESPN reports halftime. Restore the red match clock when play resumes, including in knockout rounds, team profiles and open match details.
+- Distinguish extra time, shootouts, suspensions, postponements and cancellations across the card.
+- Show Today, Tomorrow or a day/month date with the kickoff time in the Home Assistant time zone. Keep the full date next to the venue and update the badge at local midnight.
+- Give calendars, team profiles and match details a consistent opaque panel, accent border and close button. Keep the dashboard still while a dialog is open and preserve the previous scroll position when returning from match details.
+- Dim the background once when dialogs overlap. Disable the subtle blur automatically if scrolling slows down. See the [performance notes](https://github.com/nelsonamen/Soccer-Live-Hub/blob/v4.2.3/docs/performance.md).
+- Existing dashboards need no configuration changes. ESPN polling and season history are unchanged.
+
 ## v4.2.2
 
 - Keep the calendar responsive by skipping redraws for unrelated Home Assistant updates. Live scores, filters, language changes and date boundaries still refresh the view.

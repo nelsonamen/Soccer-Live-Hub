@@ -278,14 +278,16 @@ export function detectMatchStatusCode(match) {
   const detail = String(match.status_detail || '').trim().toLowerCase();
   const status = String(match.status || '').trim().toLowerCase();
   const phase = String(match.match_phase || '').trim().toLowerCase();
-  const combined = `${detail} ${status}`.trim();
+  // ESPN supplies machine names (STATUS_FINAL_AET, STATUS_SUSPENDED, ...).
+  // Underscores otherwise prevent the word-boundary checks from matching.
+  const combined = `${detail} ${status.replaceAll('_', ' ')}`.trim();
   const period = Number(match.period);
 
   // Interrupted / unplayed overrides come first so postponed games never look finished.
   if (/\b(postponed|pst|ppd|adiado|verlegt|uitgesteld|rinviato|reporte|aplazado)\b/.test(combined) || state === 'pst' || state === 'postponed') {
     return 'PST';
   }
-  if (/\b(cancelled|canceled|canc|anulado|cancelado|geannuleerd|annullato|annule|abgesagt|abandoned|abd)\b/.test(combined) || state === 'canc' || state === 'cancelled') {
+  if (/\b(cancelled|canceled|canc|anulado|cancelado|geannuleerd|annullato|annule|abgesagt|abandoned|abd)\b/.test(combined) || ['canc','cancelled','canceled','abandoned'].includes(state)) {
     return 'CANC';
   }
   if (/\b(suspended|susp|suspenso|interrompido|onderbroken|sospeso)\b/.test(combined) || state === 'susp' || state === 'suspended') {
@@ -303,6 +305,9 @@ export function detectMatchStatusCode(match) {
   const isFinishedState = ['post', 'finished', 'ft', 'complete', 'completed', 'ended', 'aet', 'pen', 'ft_pen', 'ft-pens', 'ap'].includes(state)
     || phase === 'finished';
 
+  if (!isFinishedState && /^status_(?:halftime|first_half|second_half|in_progress|extra_time(?:_.*)?|shootout|penalty_shootout)$/.test(status)) return 'LIVE';
+  if (status === 'status_final_pen' || status === 'status_final_pens') return 'PEN';
+  if (status === 'status_final_aet') return 'AET';
   const hasPenStatus = /\b(ft[-_\s]?pens?|penalties|after penalties|shootout|pen\.?|ap)\b/.test(combined)
     || (isFinishedState && period === 5)
     || ['pen', 'ft_pen', 'ft-pens', 'ap'].includes(state);
@@ -596,16 +601,16 @@ export function resolveTieOutcome(tie) {
   const flatPenA = parseScoreValue(tie?.team_a_penalties ?? tie?.penalties_a ?? tie?.penalties?.home);
   const flatPenB = parseScoreValue(tie?.team_b_penalties ?? tie?.penalties_b ?? tie?.penalties?.away);
 
-  const isLive = Boolean(l1?.isLive || l2?.isLive || s?.isLive);
-  const isPostponed = Boolean(
-    (!isTwoLegs && (s?.isPostponed || (!s && ['PST', 'CANC', 'SUSP'].includes(detectMatchStatusCode(tie)))))
-    || (isTwoLegs && l1?.isPostponed && (!l2 || l2.isPostponed))
-  );
+  const liveMatch = s?.isLive ? single : l2?.isLive ? leg2 : l1?.isLive ? leg1 : null;
+  const isLive = Boolean(liveMatch);
+  const current = isTwoLegs ? (l1?.completed ? l2 : l1) : s || l1;
+  const currentCode = current?.statusCode || detectMatchStatusCode(tie);
+  const isPostponed = !isLive && ['PST','CANC','SUSP'].includes(currentCode);
   const isPending = !single && !leg1 && !leg2 && flatA === null && flatB === null && !tie?.completed;
 
-  const completed = Boolean(
+  const completed = !isPostponed && !isLive && Boolean(
     tie?.completed
-    || (!isTwoLegs && s?.completed)
+    || (!isTwoLegs && (s || l1)?.completed)
     || (isTwoLegs && l1?.completed && l2?.completed)
   );
 
@@ -622,7 +627,7 @@ export function resolveTieOutcome(tie) {
   const bPen = (!isTwoLegs ? singleLike?.penB : l2?.penB) ?? flatPenB ?? null;
   const hasPenScores = aPen !== null && bPen !== null;
   const statusCode = isPostponed
-    ? (s?.statusCode || l1?.statusCode || detectMatchStatusCode(tie))
+    ? currentCode
     : isLive
       ? 'LIVE'
       : (hasPenScores || s?.statusCode === 'PEN' || l2?.statusCode === 'PEN' || l1?.statusCode === 'PEN' && !isTwoLegs)
@@ -696,6 +701,7 @@ export function resolveTieOutcome(tie) {
   const showTiedAgg = Boolean(isTwoLegs && !aggregate && tie?.tied && !isPending && anyPlayed);
 
   return {
+    liveMatch,
     isTwoLegs,
     isLive,
     isPending,

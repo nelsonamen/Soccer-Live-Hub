@@ -16,9 +16,11 @@ export function shootoutText(outcome, label) {
   return `${outcome.penHome}-${outcome.penAway} ${label}`;
 }
 
-export function finalStatusText(outcome, translate) {
+export function finalStatusText(outcome, translate, compact = false) {
+  if (outcome.completed === false) return '';
   if (outcome.hasPenalties || outcome.statusCode === 'PEN') {
     return shootoutText(outcome, translate('status.pen_short')) || translate('status.pen');
   }
+  if (compact) return outcome.statusCode === 'AET' ? translate('status.aet') : '';
   return translate(outcome.statusCode === 'AET' ? 'status.extra_time' : 'status.full_time');
 }

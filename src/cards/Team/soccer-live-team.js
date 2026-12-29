@@ -1,6 +1,6 @@
 import { LitElement, html, css } from "lit";
-import { t, resolveLang, parseMatchDate, formatDateOnly } from "../../i18n.js";
-import { scoreText, shootoutText } from "../shared-score.js";
+import { t, resolveLang, formatKickoff, nextDayDelay, formatDateOnly } from "../../i18n.js";
+import { scoreText, finalStatusText } from "../shared-score.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { resolveCompact } from "../../skin-config.js";
 import { renderLoading, spinnerStyles } from "../loading-spinner.js";
@@ -9,11 +9,10 @@ import { OfflineCache } from "../offline-cache.js";
 import { renderMatchMeta, matchMetaStyles } from '../shared-match-meta.js';
 import { fixtureStyles, fixtureList } from '../shared-fixtures.js';
 import { standingText, matchWindow } from '../shared-standing.js';
-import { EVENT_I18N } from '../shared-event-i18n.js';
-import { kickoffDurationParts } from '../shared-match-popup-model.js';
+import { liveIndicator, liveStyles, interruptionLabel } from '../shared-match-status.js';
 import { MatchDialog } from '../shared-match-dialog.js';
 import { hubLiveEvents, claimLiveEvent, liveEventToast } from '../shared-live-event.js';
-import { teamMatchesName, headToHeadResult } from '../shared-match-result.js';
+import { detectMatchStatusCode, teamMatchesName, headToHeadResult } from '../shared-match-result.js';
 import { localizeTeamName } from '../shared-localization.js';
 
 /**
@@ -86,18 +85,13 @@ class SoccerLiveTeamCard extends LitElement {
     clearTimeout(this._clockTimer);
     const match = this._upcoming;
     if (!this.isConnected || !match) return;
-    const clock = this.shadowRoot.querySelector('.clock.upcoming');
-    if (!clock) return;
-    const start = match.state === 'pre' && parseMatchDate(match.date);
-    const remaining = start ? start.getTime() - Date.now() : 0;
-    const text = this._liveCountdown(remaining) || match.date || '';
-    if (clock.textContent !== text) clock.textContent = text;
-    if (remaining > 0) {
-      // Only the clock text changes. A distant kickoff can sleep until the
-      // 48-hour window opens, within the browser's maximum timer delay.
-      const delay = Math.min(86400000, Math.max(30000, remaining - 48 * 3600000));
-      this._clockTimer = setTimeout(() => this._updateClock(), delay);
-    }
+    const label = this.shadowRoot.querySelector('.clock.upcoming span');
+    if (!label) return;
+    const zone = this.hass.config?.time_zone;
+    const now = Date.now();
+    const text = formatKickoff(match, resolveLang(this.hass,this._config), zone, now);
+    if (label.textContent !== text) label.textContent = text;
+    this._clockTimer = setTimeout(() => this._updateClock(), nextDayDelay(zone, now));
   }
 
   disconnectedCallback() {
@@ -285,23 +279,6 @@ class SoccerLiveTeamCard extends LitElement {
     this._afterAnimation(() => pieces.forEach(c => c.remove()), 2000);
   }
 
-  _liveCountdown(diffMs) {
-    if (diffMs <= 0 || diffMs > 48 * 3600 * 1000) return null;
-    const totalMin = Math.floor(diffMs / 60000);
-    if (totalMin < 1) return this._t('time.now');
-    if (totalMin < 60) return this._t('time.in_n_min', { n: totalMin });
-    if (totalMin < 1440) return this._t('time.in_n_h', { n: Math.floor(totalMin / 60) });
-    // A day or more away: show days + hours ("in 1 day and 23 hours") rather
-    // than a large hour count ("in 47 hours").
-    const parts = kickoffDurationParts(totalMin, 2).map(
-      ({ unit, value }) => this._t(`popup.duration_${unit}${value === 1 ? '' : 's'}`, { n: value }),
-    );
-    const value = parts.length > 1
-      ? `${parts.slice(0, -1).join(', ')} ${this._t('popup.duration_and')} ${parts.at(-1)}`
-      : parts[0];
-    return this._t('time.in_duration', { value });
-  }
-
   getCardSize() { return 4; }
   static getConfigElement() { return document.createElement("soccer-live-team-editor"); }
   static getStubConfig() { return { entity: "sensor.soccer_live_next_", show_event_toasts: false }; }
@@ -312,21 +289,14 @@ class SoccerLiveTeamCard extends LitElement {
     this._dialog.open([match], this.hass?.states?.[this._config.entity]?.attributes);
   }
 
-  _renderClock(match) {
-    const state = match.state;
-    if (state === 'in') {
-      const detail = match.status_detail && match.status_detail !== 'N/A' ? match.status_detail : '';
-      const clk = match.clock && match.clock !== 'N/A' ? match.clock : '';
-      const raw = detail || match.status || '';
-      const statusKey = EVENT_I18N[String(raw).trim().toLowerCase()];
-      const txt = clk || (statusKey ? this._t(statusKey) : raw);
-      return html`<div class="clock"><span class="dot"></span>${txt}</div>`;
-    }
-    if (state === 'post') {
-      return html`<div class="clock finished">${this._t('status.full_time')}</div>`;
-    }
+  _renderClock(match, lang, isLive) {
+    if (isLive) return liveIndicator(match, lang, 'clock');
     this._upcoming = match;
-    return html`<div class="clock upcoming"></div>`;
+    return html`<div class="clock upcoming">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+      </svg><span></span></div>`;
   }
 
   _renderRecord(record) {
@@ -461,22 +431,22 @@ class SoccerLiveTeamCard extends LitElement {
 
     return html`<ha-card class="fixtures-card">
       ${list('team.previous_matches', past)}
-      ${main ? html`<h4 class="main-title">${this._t(main.state === 'in' ? 'status.live' : 'hub.next')}</h4>
-        ${this._renderMain(main, attributes, lang)}`
+      ${main ? this._renderMain(main, attributes, lang)
         : html`<p class="no-next">${this._t('hub.no_next')}</p>`}
       ${list('team.upcoming_matches', next)}
     </ha-card>`;
   }
 
   _renderMain(match, attributes, lang) {
-    const isLive = match.state === 'in';
-    const isFinished = match.state === 'post';
-    const showScore = isLive || isFinished;
+    const status = detectMatchStatusCode(match);
+    const isLive = status === 'LIVE';
+    const stopped = interruptionLabel(status, lang);
     const myTeam = this.myTeam || (attributes.team_name || '').toLowerCase();
     const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
     const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
 
     return html`
+      <h4 class="main-title">${stopped || this._t(isLive ? 'status.live' : 'hub.next')}</h4>
       <ha-card class="featured ${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}">
         ${this.showEventToasts && this._toastVisible ? html`
           <div class="event-toast variant-${this._toastVariant}" .textContent=${this._toastMessage}></div>
@@ -496,11 +466,11 @@ class SoccerLiveTeamCard extends LitElement {
           </div>
 
           <div class="score-center">
-            ${showScore
+            ${isLive
               ? html`<div class="score-numbers">${scoreText(match.home_score)} <span class="dash">-</span> ${scoreText(match.away_score)}</div>`
               : html`<div class="score-vs">${this._t('match.vs')}</div>`
             }
-            ${this._renderClock(match)}
+            ${stopped ? '' : this._renderClock(match, lang, isLive)}
           </div>
 
           <div class="team-side away">
@@ -519,15 +489,12 @@ class SoccerLiveTeamCard extends LitElement {
         ${isLive ? this._renderStatsRow(match) : ''}
 
         ${renderMatchMeta(match, {
-          lang: resolveLang(this.hass, this._config),
+          lang, timeZone:this.hass.config?.time_zone,
           t: k => this._t(k),
-
-          // In compact mode the centre already shows the kick-off, so don't
-          // repeat the date in the meta row (#18).
-          showDate: !showScore && !this.compact,
+          showDate: !isLive && !stopped,
           hideBroadcasts: this._config.hide_broadcasts === true,
         })}
-        ${match.event_id || showScore || match.home_team ? html`
+        ${match.event_id || isLive || match.home_team ? html`
           <div class="meta-row details-row">
             <button class="info-btn" @click="${() => this.showDetails(match)}">${this._t('team.details')} ›</button>
           </div>
@@ -565,16 +532,16 @@ class SoccerLiveTeamCard extends LitElement {
           <div class="h2h-bar-seg away" style="width:${aPct}%"></div>
         </div>
         ${headToHead.slice(0, 5).map((g, index) => {
-          const dateLabel = formatDateOnly(g.date, resolveLang(this.hass, this._config));
+          const dateLabel = formatDateOnly(g.date_iso || g.date, resolveLang(this.hass, this._config), this.hass.config?.time_zone);
           const {outcome, scoreClass} = records[index];
           const homeWon = outcome.winnerSide === 'home';
           const awayWon = outcome.winnerSide === 'away';
-          const pens = shootoutText(outcome, this._t('status.pen_short'));
+          const extra = finalStatusText(outcome, key => this._t(key), true);
           return html`
             <div class="h2h-row">
               <span class="h2h-date">${dateLabel}</span>
               <span class="h2h-team ${homeWon ? 'winner' : ''}">${g.home_team || ''}</span>
-              <span class="h2h-score ${scoreClass}">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}${pens ? html`<br><small>${pens}</small>` : ''}</span>
+              <span class="h2h-score ${scoreClass}">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}${extra ? html`<br><small>${extra}</small>` : ''}</span>
               <span class="h2h-team away ${awayWon ? 'winner' : ''}">${g.away_team || ''}</span>
             </div>
           `;
@@ -611,7 +578,7 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, matchMetaStyles, spinnerStyles, fixtureStyles, css`
+    return [skinStyles, matchMetaStyles, spinnerStyles, liveStyles, fixtureStyles, css`
       :host {
         --cl-green: #10b981;
         --cl-gold: #f59e0b;
@@ -633,11 +600,6 @@ class SoccerLiveTeamCard extends LitElement {
       .scoreboard, .stats-row, .meta-row {
         position: relative;
         z-index: 2;
-      }
-
-      @keyframes pulse-dot {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.3; transform: scale(0.7); }
       }
 
       .scoreboard {
@@ -815,20 +777,16 @@ class SoccerLiveTeamCard extends LitElement {
         color: var(--cl-live);
         background: rgba(239,68,68,0.12);
       }
-      .clock .dot {
-        width: 5px; height: 5px;
-        border-radius: 50%;
-        background: currentColor;
-        animation: pulse-dot 1.4s ease-in-out infinite;
-      }
       .clock.upcoming {
-        color: var(--cl-accent);
-        background: rgba(var(--cl-accent-rgb),0.12);
+        color:var(--cl-accent);background:rgba(var(--cl-accent-rgb),0.12);
+        justify-content:center;text-align:center;line-height:1.3;
       }
-      .clock.upcoming .dot, .clock.finished .dot { animation: none; }
-      .clock.finished {
-        color: var(--cl-green);
-        background: rgba(16,185,129,0.12);
+      .clock.upcoming svg {flex:none}
+      .clock.upcoming span {white-space:nowrap}
+      .clock.slh-live.paused {padding:4px 10px;max-width:110px}
+      @container(max-width:420px) {
+        .clock.upcoming {gap:3px;padding-inline:5px}
+        .clock.upcoming svg {width:10px;height:10px}
       }
 
       .stats-row {

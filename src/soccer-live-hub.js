@@ -1,3 +1,4 @@
+import {createModal, closeModal, renderModal} from './cards/shared-modal.js';
 import { LitElement, html, css, render } from 'lit';
 import { t, resolveLang } from './i18n.js';
 import { blendHassSources } from "./cards/shared-source-blend.js";
@@ -845,7 +846,7 @@ class SoccerLiveCard extends HTMLElement {
   }
 
   disconnectedCallback() {
-    this._calendar?.close();
+    this._closeCalendar();
     if (this._onPreviewEvent) {
       window.removeEventListener('soccer-live-hub-preview', this._onPreviewEvent);
       this._onPreviewEvent = null;
@@ -1069,7 +1070,7 @@ class SoccerLiveCard extends HTMLElement {
     delete cleanConfig._previewCategory;
     delete cleanConfig._previewIndex;
 
-    this._calendar?.close();
+    this._closeCalendar();
     this._config = cleanConfig;
     this._teamModels.clear();
     this._logoSensors.clear();
@@ -1523,34 +1524,29 @@ class SoccerLiveCard extends HTMLElement {
     }
   }
 
+  _closeCalendar() {
+    closeModal(this._calendar);
+    this._calendar = this._calendarModule = null;
+  }
+
   _openCalendar(mod) {
-    this._calendar?.close();
-    const dialog = this._calendar = document.createElement('dialog');
+    this._closeCalendar();
+    this._calendar = createModal('slh-calendar', () => this._closeCalendar(), this);
     this._calendarModule = mod;
-    dialog.setAttribute('aria-label',this._t('hub.calendar'));
-    dialog.style.cssText = 'width:min(580px,94vw);max-height:90dvh;overflow-y:auto;border-radius:16px;border:1px solid var(--divider-color);padding:0;background:var(--card-background-color);color:var(--primary-text-color);overscroll-behavior:contain';
-    dialog.onclose = () => {
-      dialog.remove();
-      if (this._calendar === dialog) this._calendar = this._calendarModule = null;
-    };
-    dialog.onclick = e => { if (e.target === dialog) dialog.close(); };
-    this.appendChild(dialog);
     this._drawCalendar();
-    dialog.showModal();
   }
 
   _drawCalendar() {
     const dialog = this._calendar;
     const mod = this._calendarModule;
     const view = this._schedule(mod);
-    if (!view?.matches.length) return dialog.close();
+    if (!view?.matches.length) return this._closeCalendar();
     const config = dialog._config ??= {...this._config,...mod,my_team:mod.my_team || mod.team || this._config.team};
-    render(html`<section><header style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;position:sticky;top:0;z-index:2;background:var(--card-background-color)">
-      <strong>${this._t('hub.calendar')} · ${this._getModuleCategory(mod)}</strong>
-      <button style="cursor:pointer;color:inherit;background:none;border:0;font-size:23px;width:36px;height:36px"
-        type="button" aria-label=${this._t('generic.close')} @click=${()=>dialog.close()}>×</button></header>
-      <soccer-live-rounds .schedule=${true} .config=${config} .hass=${this._hass} .view=${view}></soccer-live-rounds>
-    </section>`,dialog);
+    renderModal(dialog, this._childElements.get(mod.id) || this, {
+      title:`${this._t('hub.calendar')} · ${this._getModuleCategory(mod)}`, lang:resolveLang(this._hass, this._config),
+      content:html`<soccer-live-rounds .schedule=${true} .config=${config}
+        .hass=${this._hass} .view=${view}></soccer-live-rounds>`,
+    });
   }
 
   _moduleConfig(mod, resolvedEntity) {

@@ -1,14 +1,16 @@
 import { LitElement, html, css, nothing } from "lit";
-import { dateFormatter, t, resolveLang, parseMatchDate } from "../../i18n.js";
+import { dateFormatter, localDateParts, t, resolveLang, parseMatchDate } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { soccerCardShellStyles } from "../card-shell.js";
-import { scoreText } from '../shared-score.js';
+import { scoreText, finalStatusText } from '../shared-score.js';
+import { interruptionLabel, liveIndicator, liveStyles } from '../shared-match-status.js';
 import { matchRow, matchRowStyles } from '../shared-match-row.js';
 import { MatchDialog } from '../shared-match-dialog.js';
 import { matchHasDetails } from '../shared-detail-loader.js';
 import { matchTimestamp } from '../shared-match-order.js';
 import {
   teamMatchesName,
+  detectMatchStatusCode,
   resolveMatchOutcome,
   resolveTieOutcome,
 } from '../shared-match-result.js';
@@ -52,13 +54,14 @@ class SoccerLiveRounds extends LitElement {
     return this._t('bracket.winner_of') + ' ' + label;
   }
 
-  _formatDate(iso, forceYear = false) {
+  _formatDate(iso) {
     if (!iso) return '';
     const d = parseMatchDate(iso);
     if (!d) return '';
-    const month = this._t('month.' + (d.getMonth() + 1));
-    const showYear = forceYear || d.getFullYear() !== new Date().getFullYear();
-    return showYear ? `${d.getDate()} ${month} ${d.getFullYear()}` : `${d.getDate()} ${month}`;
+    const zone = this.hass?.config?.time_zone;
+    const {day, month, year} = localDateParts(d,zone);
+    const label = `${+day} ${this._t('month.' + Number(month))}`;
+    return year !== localDateParts(Date.now(),zone).year ? `${label} ${year}` : label;
   }
 
   shouldUpdate(changes) {
@@ -134,10 +137,12 @@ class SoccerLiveRounds extends LitElement {
     const days = dateFormatter('dayKey', null, this.hass?.config?.time_zone || undefined);
     const today = days.format(now);
     let end = Infinity;
-    const rows = matches.map(match => ({match, time:matchTimestamp(match)}));
+    const rows = matches.map(match => ({match, time:matchTimestamp(match),
+      live:(match.state === 'in' || match.state === 'live' || match.match_phase === 'live' || !match.state) &&
+        detectMatchStatusCode(match) === 'LIVE'}));
     const relevant = rows.filter(({match:m, time}) => {
       if (time === null) return drawSlot(m.home_team) !== null || drawSlot(m.away_team) !== null;
-      if (m.state === 'in') return true;
+      if (m.state === 'in' || m.state === 'live') return true;
       if (m.state === 'post') {
         if (time > now) end = Math.min(end, time);
         return time <= now;
@@ -155,7 +160,7 @@ class SoccerLiveRounds extends LitElement {
       const m = row.match;
       const date = parseMatchDate(this._matchDate(m));
       row.day = date ? days.format(date) : '';
-      if (m.state === 'in') liveCount++;
+      if (row.live) liveCount++;
       if (row.day === today) todayCount++;
       if (this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team)) {
         mine.add(m);
@@ -171,8 +176,8 @@ class SoccerLiveRounds extends LitElement {
     }
 
     const byDate = {};
-    for (const {day, match} of base) {
-      if (effectiveFilter === 'live' && match.state !== 'in' ||
+    for (const {day, match, live} of base) {
+      if (effectiveFilter === 'live' && !live ||
           effectiveFilter === 'today' && day !== today ||
           effectiveFilter === 'my-team' && !mine.has(match)) continue;
       (byDate[day] ??= []).push(match);
@@ -216,19 +221,14 @@ class SoccerLiveRounds extends LitElement {
                 const homeName = homeSlot === null ? this._teamLabel(m.home_team) : this._slotLabel(homeSlot);
                 const awayName = awaySlot === null ? this._teamLabel(m.away_team) : this._slotLabel(awaySlot);
                 const matchMyTeam = mine.has(m);
-                const penSuffix = outcome.penHome !== null && outcome.penAway !== null
-                  ? ` (${outcome.penHome}-${outcome.penAway} ${this._t('status.pen_short')})`
-                  : outcome.statusCode === 'PEN'
-                    ? ` ${this._t('status.pen')}`
-                    : outcome.statusCode === 'AET'
-                      ? ` ${this._t('status.aet')}`
-                      : '';
-                const scoreOrTime = (isDone || isLive)
+                const stop = confirmed && interruptionLabel(outcome.statusCode, this._lang());
+                const final = isDone ? finalStatusText(outcome, key => this._t(key), true) : '';
+                const scoreOrTime = stop || ((isDone || isLive)
                   ? `${scoreText(outcome.homeScore ?? m.home_score, '-')} – ${scoreText(outcome.awayScore ?? m.away_score, '-')}`
-                  : m.time_tbd || !this._matchDate(m) ? this._t('bracket.tbd') : this._formatTime(this._matchDate(m));
+                  : m.time_tbd || !this._matchDate(m) ? this._t('bracket.tbd') : this._formatTime(this._matchDate(m)));
                 const action = this._matchAction(m);
                 return html`
-                  <div class="sched-match ${isLive ? 'live' : ''} ${isDone ? 'done' : ''} ${matchMyTeam && this._myTeam ? 'my-team' : ''}"
+                  <div class="sched-match ${stop ? 'stopped' : isLive ? 'live' : ''} ${isDone ? 'done' : ''} ${matchMyTeam && this._myTeam ? 'my-team' : ''}"
                        role=${action ? 'button' : nothing} tabindex=${action ? 0 : nothing}
                        aria-label=${action?.label ?? nothing} aria-haspopup=${action ? 'dialog' : nothing}
                        @click=${action?.open} @keydown=${action && (e => this._kbActivate(e, action.open))}>
@@ -237,9 +237,7 @@ class SoccerLiveRounds extends LitElement {
                       home:{name:homeName, logo:m.home_logo, slot:homeSlot !== null},
                       away:{name:awayName, logo:m.away_logo, slot:awaySlot !== null},
                       score:scoreOrTime,
-                      extra:isLive ? html`<span class="dot"></span>
-                        ${m.clock ? html`<span class="sched-clock">${m.clock}${/['′]$/.test(m.clock) ? '' : '′'}</span>` : nothing}`
-                        : isDone ? penSuffix.trim() : '',
+                      extra:isLive ? liveIndicator(m,this._lang(),'sched-clock') : outcome.penHome != null && outcome.penAway != null && final ? `(${final})` : final,
                     })}
                   </div>
                 `;
@@ -279,19 +277,16 @@ class SoccerLiveRounds extends LitElement {
     const formatHeadDate = () => {
       if (!tieDate) return '';
       const dStr = this._formatDate(tieDate);
-      if (!isTwoLegs && !anyPlayed && !single?.time_tbd) {
-        const parsed = parseMatchDate(tieDate);
-        if (parsed && (parsed.getHours() !== 0 || parsed.getMinutes() !== 0)) {
-          const tStr = this._formatTime(tieDate);
-          if (tStr) return `${dStr} · ${tStr}`;
-        }
+      if (!isTwoLegs && !anyPlayed && !isPostponed && !single?.time_tbd) {
+        const time = this._formatTime(tieDate);
+        if (time && /\d:\d/.test(tieDate)) return `${dStr} · ${time}`;
       }
       return dStr;
     };
     const headDate = formatHeadDate();
     const statusLabel = isPostponed
-      ? this._t('status.pst')
-      : hasPenalties
+      ? interruptionLabel(statusCode, this._lang())
+      : isLive ? '' : hasPenalties
         ? this._t('status.pen')
         : statusCode === 'AET'
           ? this._t('status.aet')
@@ -303,7 +298,7 @@ class SoccerLiveRounds extends LitElement {
     const alignLogos = hasLogoA || hasLogoB;
     const showPendingFoot = isPending && !headDate && !tie.pendingParticipants;
     const hasMyBadge = Boolean(completed && hasMyTeam && (winnerName || hasPenalties));
-    const hasFoot = isLive || (aggregate && anyPlayed) || showTiedAgg || showPendingFoot || hasMyBadge;
+    const hasFoot = isLive || (isTwoLegs && isPostponed) || (aggregate && anyPlayed) || showTiedAgg || showPendingFoot || hasMyBadge;
     const cleanStr = (v) => (v && v !== 'N/A' && v !== 'Unknown' ? v : '');
 
     const renderTeamRow = (team, hasLogo, isWinner, isLoser, singleScore, leg1Score, leg2Score, penScore) => {
@@ -358,7 +353,8 @@ class SoccerLiveRounds extends LitElement {
 
         ${hasFoot ? html`
           <div class="tie-foot">
-            ${isLive ? html`<span class="live-badge"><span class="dot"></span>${this._t('status.live')}</span>` : ''}
+            ${isLive ? liveIndicator(outcome.liveMatch, this._lang(), 'live-badge')
+              : isTwoLegs && isPostponed ? html`<span class="tie-head-status">${statusLabel}</span>` : ''}
             ${aggregate && anyPlayed ? html`<span class="agg">${this._t('bracket.agg')} ${aggregate}</span>` : ''}
             ${showTiedAgg ? html`<span class="agg tied">${this._t('bracket.tied_agg')}</span>` : ''}
             ${showPendingFoot ? html`<span class="date pending">${this._t('bracket.tbd')}</span>` : ''}
@@ -405,7 +401,7 @@ class SoccerLiveRounds extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerCardShellStyles, matchRowStyles, css`
+    return [skinStyles, soccerCardShellStyles, matchRowStyles, liveStyles, css`
       :host {
         --cl-green: #10b981;
         --cl-gold: #fbbf24;
@@ -611,27 +607,7 @@ class SoccerLiveRounds extends LitElement {
         letter-spacing: 0.06em; color: var(--cl-text-2);
         margin: 6px 0 4px;
       }
-      .live-badge {
-        display: inline-flex; align-items: center; gap: 5px;
-        background: linear-gradient(135deg, var(--cl-live), #f97316);
-        color: white;
-        padding: 2px 8px;
-        border-radius: 999px;
-        font-size: 9px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-      .live-badge .dot {
-        width: 5px; height: 5px;
-        border-radius: 50%;
-        background: white;
-        animation: dot-pulse 1.2s ease-in-out infinite;
-      }
-      @keyframes dot-pulse {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50% { opacity: 0.3; transform: scale(0.7); }
-      }
+      .live-badge {font-size:10px;font-weight:800;text-transform:uppercase}
 
       /* Team highlight */
       .tie.my-team { border-color: var(--cl-green) !important; box-shadow: 0 0 16px rgba(16,185,129,0.25); }
@@ -639,7 +615,7 @@ class SoccerLiveRounds extends LitElement {
       .sched-round-chip{margin-right:8px}
       .sched-view { background:var(--cl-bg);color:var(--cl-text);padding: 8px 16px 16px; }
       .sched-empty { padding: 32px; text-align: center; color: var(--cl-text-2); font-size: 13px; }
-      .sched-day { margin-bottom: 16px; }
+      .sched-day + .sched-day { margin-top: 16px; }
       .sched-day-label {
         font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.1em;
         color: var(--cl-accent); padding: 4px 8px; margin-bottom: 6px;
@@ -655,11 +631,18 @@ class SoccerLiveRounds extends LitElement {
       .sched-match.my-team { border-color: var(--cl-green); }
       .sched-match[role=button] { cursor:pointer; }
       .sched-match:focus-visible { outline:2px solid var(--cl-accent); outline-offset:1px; }
-      .sched-clock { font-size: 9px; font-weight: 700; color: var(--cl-text-2); opacity: 0.8; }
-      .sched-score .dot {
-        display:inline-block;vertical-align:middle;
-        width: 7px; height: 7px; border-radius: 50%; background: var(--cl-live); flex-shrink: 0;
-        animation: dot-pulse 1.2s ease-in-out infinite;
+      .stopped .slh-score {font-size:11px}
+      .sched-clock {font-size:10px}
+      .sched-clock.paused {font-size:9px}
+      .sched-match:has(.verbose) .slh-match-row, .sched-match.stopped .slh-match-row {grid-template-columns:minmax(0,1fr) 80px minmax(0,1fr)}
+      @media(max-width:360px) {
+        .sched-match:has(.verbose) .slh-side, .sched-match.stopped .slh-side {
+          flex-direction:column;justify-content:center;text-align:center;
+        }
+        .sched-match:has(.verbose) .slh-crest, .sched-match.stopped .slh-crest {order:-1}
+      }
+      .sched-match:has(.slh-live.paused), .tie.live:has(.slh-live.paused) {
+        border-color:#d99418;box-shadow:none;
       }
 
       /* Schedule filter chips */

@@ -1032,6 +1032,14 @@ test('standings open an untracked team and nested match without losing the list 
   expect(updates).toEqual({unrelated:0,calendar:1});
   await expect(sheet.locator('.fixture')).toHaveCount(11);
   await expect(sheet.locator('.fixture').first()).toContainText('Em direto');
+  await card.evaluate(el => {
+    const calendar = el.hass.states['sensor.calendar'].attributes;
+    el.hass = {...el.hass,states:{...el.hass.states,
+      'sensor.calendar':{state:'in',attributes:{...calendar,matches:calendar.matches.map(m=>
+        m.state === 'in' ? {...m,status:'STATUS_HALFTIME',clock:"45'+1'"} : m)}}}};
+  });
+  await expect(sheet.locator('.fixture .paused')).toHaveText('Intervalo');
+  expect(await sheet.locator('.fixture .paused').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.evaluate(()=>window.refreshTable());
   await expect(sheet.locator('.fixture')).toHaveCount(10);
   await sheet.locator('.fixture').first().click();
@@ -1169,6 +1177,15 @@ test('each leg has its own details and a late reply cannot overwrite the other l
   await expect(dialog).toContainText('Dragão');
   await expect(dialog.locator('.popup-score')).toHaveText('VS');
   expect(await page.evaluate(() => window.requests)).toEqual(['101','100']);
+  await card.evaluate(el => {
+    const calendar = el.hass.states['sensor.calendar'].attributes;
+    el.hass = {...el.hass,states:{...el.hass.states,
+      'sensor.calendar':{state:'in',attributes:{...calendar,matches:calendar.matches.map(m=>
+        m.event_id === '101' ? {...m,state:'in',status:'STATUS_HALFTIME',clock:"45'+1'",detail_loaded:true} : m)}}}};
+  });
+  await expect(card.locator('.tie .paused')).toHaveText('Intervalo');
+  await expect(dialog.locator('.popup-clock')).toHaveText('Intervalo');
+  expect(await page.evaluate(() => window.requests)).toEqual(['101','100']);
   await card.evaluate(el => el.setConfig({entity:'sensor.different'}));
   await expect(dialog).toHaveCount(0);
   expect(errors).toEqual([]);
@@ -1235,41 +1252,49 @@ test('mobile Matches keeps the featured match, venue, TV updates and independent
   expect(errors).toEqual([]);
 });
 
-test('the countdown updates only its clock and cancels work on live data or disconnect', async ({page}) => {
+test('the kickoff badge follows the HA day without redrawing the card or ticking live', async ({page}) => {
+  await page.setViewportSize({width:320,height:590});
   const errors = await open(page, {lang:'en'});
-  await page.clock.install({time:new Date('2026-10-12T11:00:00Z')});
-  await page.clock.pauseAt(new Date('2026-10-12T11:00:10Z'));
+  await page.clock.install({time:new Date('2026-10-12T22:59:00Z')});
+  await page.clock.pauseAt(new Date('2026-10-12T22:59:40Z'));
   await page.evaluate(() => {
     const card = document.createElement('soccer-live-team');
-    const date = '2026-10-12T11:05:20Z';
-    const match = {event_id:'45',home_team:'Porto',away_team:'Benfica',date,date_iso:date,state:'pre'};
+    const match = {event_id:'45',home_team:'Porto',away_team:'Benfica',date_iso:'2026-10-13T19:30Z',state:'pre'};
     card.setConfig({entity:'sensor.team',language:'en'});
     window.setGame = state => {
       const attributes = {hub_domain:'soccer_live_hub',team_name:'Porto',matches:[{...match,state,clock:'42'}]};
-      card.hass = {...window.__previewHass,states:{'sensor.team':{state,attributes}}};
+      card.hass = {...window.__previewHass,config:{time_zone:'Europe/Lisbon'},states:{'sensor.team':{state,attributes}}};
     };
     window.setGame('pre');
     document.querySelector('#target').replaceChildren(card);
   });
   const team = target(page).locator('soccer-live-team');
-  await expect(team.locator('.clock')).toHaveText('in 5 min');
+  await expect(team.locator('.clock')).toHaveText('Tomorrow · 20:30');
+  await expect(team.locator('.clock svg')).toBeVisible();
+  expect(await team.locator('.scoreboard').evaluate(board => {
+    const rect = selector => board.querySelector(selector).getBoundingClientRect();
+    const clock = rect('.clock');
+    return rect('.home').right <= clock.left && clock.right <= rect('.away').left &&
+      Math.abs(clock.left + clock.width/2 - rect('.score-vs').left - rect('.score-vs').width/2) < 1;
+  })).toBe(true);
+  await expect(team.locator('.smm-date')).toContainText('13/10/2026 20:30');
   await team.evaluate(card => {
     const render = card.render.bind(card);
     card.renders = 0;
     card.render = () => { card.renders++; return render(); };
   });
   await page.clock.fastForward(31000);
-  await expect(team.locator('.clock')).toHaveText('in 4 min');
+  await expect(team.locator('.clock')).toHaveText('Today · 20:30');
   expect(await team.evaluate(card => card.renders)).toBe(0);
   await page.evaluate(() => window.setGame('in'));
   await page.clock.fastForward(60000);
   await expect(team.locator('.clock')).toHaveText('42');
   expect(await team.evaluate(card => card.renders)).toBe(1);
   await page.evaluate(() => window.setGame('pre'));
-  await expect(team.locator('.clock')).toHaveText('in 3 min');
+  await expect(team.locator('.clock')).toHaveText('Today · 20:30');
   await team.evaluate(card => { window.savedTeam = card; card.remove(); });
-  await page.clock.fastForward(60000);
-  expect(await page.evaluate(() => window.savedTeam.shadowRoot.querySelector('.clock').textContent)).toBe('in 3 min');
+  await page.clock.fastForward(86400000);
+  expect(await page.evaluate(() => window.savedTeam.shadowRoot.querySelector('.clock').textContent.trim())).toBe('Today · 20:30');
   expect(errors).toEqual([]);
 });
 
@@ -1529,5 +1554,163 @@ test('legacy limits cannot hide teams, shrink groups or restore the season total
     expect(await page.locator('.standings-table').evaluateAll(tables=>tables.every(table=>
       table.scrollWidth<=table.parentElement.clientWidth+1 && table.offsetHeight<=table.parentElement.clientHeight+1))).toBe(true);
   }
+  expect(errors).toEqual([]);
+});
+
+for (const [width,appearance,language] of [[320,'dark','pt'], [1280,'light','en']]) {
+  test(`ESPN phases, nested dialogs and scroll restoration at ${width}px`, async ({page}) => {
+    await page.setViewportSize({width,height:590});
+    const errors = await open(page,{mode:'hub',lang:language});
+    page.on('console',message => { if (message.type() === 'error') errors.push(message.text()); });
+    await page.evaluate(({appearance,language}) => {
+      const hub = document.createElement('soccer-live-hub');
+      const game = {home_team:'FC Porto',away_team:'Vitória Sport Clube de Guimarães',event_id:'45',
+        home_score:2,away_score:1,venue:'Estádio do Dragão',season_info:'Quarterfinals',
+        date_iso:new Date().toISOString(),league_slug:'por.1',detail_loaded:true};
+      hub.setConfig({language,appearance,palette:'custom',accent_color:'#0066bb',
+        modules:[{id:'one',type:'team',entity:'sensor.team',matches_entity:'sensor.calendar'}]});
+      window.requests = 0;
+      window.changeGame = (status,clock="45'+1'",state='in') => {
+        const matches = [{...game,state,status,clock}];
+        const attrs = {hub_domain:'soccer_live_hub',matches,league_slug:'por.1',league_name:'Primeira Liga',
+          detail_service:'soccer_live_hub.get_match_details'};
+        hub.hass = {...window.__previewHass,config:{time_zone:'Europe/Lisbon'},callWS:() => window.requests++,
+          states:{'sensor.team':{state,attributes:{...attrs,sensor_type:'team_matches',team_name:'FC Porto'}},
+            'sensor.calendar':{state,attributes:{...attrs,sensor_type:'match_day'}}}};
+      };
+      window.changeGame('STATUS_IN_PROGRESS');
+      document.body.style.minHeight = '200vh';
+      document.querySelector('#target').replaceChildren(hub);
+    },{appearance,language});
+    const change = (...args) => page.evaluate(args => window.changeGame(...args), args);
+    const pt = language === 'pt';
+    const team = target(page).locator('soccer-live-team');
+    const calendar = page.locator('dialog.slh-calendar');
+    const popup = page.locator('dialog.soccer-live-popup-portal');
+    const clock = team.locator('.clock');
+    await expect(clock).toHaveText("45'+1'");
+    await change('STATUS_HALFTIME');
+    const paused = pt ? 'Intervalo' : 'Halftime';
+    await expect(clock).toHaveText(paused);
+    await expect(clock).toHaveCSS('text-transform','uppercase');
+    await expect(clock).toHaveCSS('background-color','rgb(254, 243, 199)');
+    await expect(clock.locator('i')).toHaveCSS('border-left-width','2px');
+    await page.locator('.schedule-button').click();
+    await expect(calendar.locator('.sched-clock')).toHaveText(paused);
+    const modalState = dialog => dialog.evaluate(d => {
+      const s = getComputedStyle(d), b = getComputedStyle(d,'::backdrop');
+      const box = d.getBoundingClientRect();
+      return {modal:d.matches(':modal'), blur:b.backdropFilter, backdrop:b.backgroundColor, accent:s.borderTopColor,
+        base:s.backgroundColor, fits:box.left >= 11 && box.right <= innerWidth - 11 &&
+          box.height <= innerHeight - 26 && d.scrollWidth <= d.clientWidth,
+        locked:[document.body,document.documentElement].every(el => getComputedStyle(el).overflow === 'hidden')};
+    });
+    const normal = {modal:true,blur:'blur(3px)',backdrop:'rgba(0, 0, 0, 0.6)',accent:'rgb(0, 102, 187)',
+      base:appearance === 'dark' ? 'rgb(15, 23, 42)' : 'rgb(255, 255, 255)',fits:true,locked:true};
+    expect(await modalState(calendar)).toEqual(normal);
+    expect(await calendar.evaluate(el => el.offsetHeight)).toBeLessThan(400);
+    await page.mouse.move(4,4);
+    await page.mouse.wheel(0,360);
+    await calendar.locator('.sched-match').press('Enter');
+    await expect(popup.locator('.popup-clock')).toHaveText(paused);
+    expect(await modalState(calendar)).toEqual({...normal,blur:'none',backdrop:'rgba(0, 0, 0, 0)'});
+    expect(await modalState(popup)).toEqual(normal);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    for (const [status,minute,text] of [
+      ['STATUS_SECOND_HALF',"46'","46'"],
+      ['STATUS_EXTRA_TIME',"102'",(pt ? 'Prol.' : 'ET')+" · 102'"],
+      ['STATUS_SHOOTOUT',"120'",pt ? 'Penáltis' : 'Penalty Shootout'],
+    ]) {
+      await change(status,minute);
+      for (const label of [clock,calendar.locator('.sched-clock'),popup.locator('.popup-clock')]) {
+        await expect(label).toHaveText(text);
+        await expect(label.locator('i')).toHaveCSS('border-left-width','0px');
+      }
+    }
+    await expect(clock).toHaveCSS('color','rgb(239, 68, 68)');
+    for (const [status,ptLabel,enLabel] of [
+      ['STATUS_SUSPENDED','Suspenso','Suspended'],['STATUS_POSTPONED','Adiado','Postponed'],
+      ['STATUS_CANCELLED','Cancelado','Cancelled'],
+    ]) {
+      await change(status);
+      const label = pt ? ptLabel : enLabel;
+      await expect(team.locator('.main-title')).toHaveText(label);
+      await expect(clock).toHaveCount(0);
+      await expect(calendar.locator('.sched-score')).toHaveText(label);
+      await expect(popup.locator('.popup-clock')).toHaveText(label);
+    }
+    await change('STATUS_FINAL_PEN','120','post');
+    await expect(popup.locator('.popup-clock')).toHaveText('PEN');
+    await expect(team.locator('.fixture-score small')).toHaveText('PEN');
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveCount(0);
+    expect(await modalState(calendar)).toEqual(normal);
+    await page.mouse.click(3,3);
+    await expect(calendar).toHaveCount(0);
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
+    await page.locator('.schedule-button').click();
+    await calendar.locator('.sched-match').click();
+    await target(page).evaluate(el => el.replaceChildren());
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).overflow)).toBe('visible');
+    expect(await page.evaluate(() => window.requests)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('a long modal scrolls inside a shadow root and stays dimmed without blur', async ({page}) => {
+  await page.setViewportSize({width:375,height:480});
+  const errors = await open(page,{mode:'hub', lang:'en'});
+  await page.evaluate(() => {
+    const target = document.querySelector('#target');
+    target.replaceChildren();
+    const root = target.attachShadow({mode:'open'});
+    const hub = document.createElement('soccer-live-hub');
+    hub.setConfig({appearance:'ha',modules:[{type:'standings',id:'s',entity:'sensor.calendar'}]});
+    const matches = Array.from({length:60},(_,i) => ({
+      home_team:'Sporting',away_team:'Porto',state:'pre',event_id:String(i+1),
+      date_iso:new Date(Date.now()+3600000).toISOString(),
+    }));
+    hub.hass = {...window.__previewHass,themes:{darkMode:true},states:{
+      'sensor.calendar':{state:'pre',attributes:{sensor_type:'match_day',matches}},
+    }};
+    hub.style.setProperty('--ha-card-background','rgba(32,40,52,0.5)');
+    hub.style.setProperty('--primary-text-color','#ffffff');
+    const fallback = document.createElement('style');
+    fallback.textContent = 'dialog::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
+    root.append(fallback,hub);
+  });
+  const calendar = page.locator('dialog.slh-calendar');
+  await page.locator('.schedule-button').click();
+  await expect(calendar.locator('.sched-match')).toHaveCount(60);
+  await expect(calendar).toHaveCSS('background-color','rgb(15, 23, 42)');
+  const check = await calendar.evaluate(d => {
+    const panel = d.querySelector('.slh-content');
+    const header = d.querySelector('header');
+    const top = header.getBoundingClientRect().top;
+    panel.scrollTop = panel.scrollHeight;
+    const backdrop = getComputedStyle(d,'::backdrop');
+    return [panel.scrollTop > 0, top === header.getBoundingClientRect().top, panel.scrollWidth <= panel.clientWidth,
+      d.offsetHeight <= innerHeight - 26, backdrop.backgroundColor, backdrop.backdropFilter];
+  });
+  expect(check).toEqual([true,true,true,true,'rgba(0, 0, 0, 0.6)','none']);
+  await calendar.locator('.sched-match').last().click();
+  await page.locator('dialog.soccer-live-popup-portal .popup-dismiss').click();
+  expect(await calendar.locator('.slh-content').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await calendar.evaluate(d => d.close());
+  await expect(calendar).toHaveCount(0);
+  // Simulate sustained slow frames independently of the test machine's GPU.
+  await page.locator('.schedule-button').click();
+  await calendar.evaluate(d => {
+    const raf = window.requestAnimationFrame;
+    let now = 0;
+    try {
+      window.requestAnimationFrame = fn => fn(now += 34);
+      d.querySelector('.slh-content').dispatchEvent(new Event('scroll'));
+    } finally { window.requestAnimationFrame = raf; }
+  });
+  await expect(calendar).toHaveAttribute('data-no-blur','');
+  await calendar.locator('.dismiss').click();
+  expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
   expect(errors).toEqual([]);
 });

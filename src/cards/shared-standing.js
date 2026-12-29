@@ -45,6 +45,7 @@ export function standingsMatches(states, attrs, explicitId) {
 function partitionFixtures(row, matches, previous, upcoming) {
   const seen = new Set();
   const past = [], live = [], next = [];
+  let interrupted;
   for (const match of matches) {
     if (!match) continue;
     if (row && !['home', 'away'].some(side => sameTeamRef(row, {
@@ -58,6 +59,11 @@ function partitionFixtures(row, matches, previous, upcoming) {
     else if (status === 'UNKNOWN' && isFinishedMatch(match)) past.push({match:{...match, state:'post'}, time});
     else if (status === 'LIVE') live.push({match, time});
     else if (status === 'PRE') next.push({match, time});
+    else if (['PST','CANC','SUSP'].includes(status)) {
+      // An interrupted live game remains visible, never as a result or kickoff.
+      if (['in','live','suspended'].includes(match.state) || matches.length === 1) interrupted = match;
+      continue;
+    }
     else continue;
     seen.add(key);
   }
@@ -65,6 +71,7 @@ function partitionFixtures(row, matches, previous, upcoming) {
   const recent = (a,b) => (b.time ?? 0) - (a.time ?? 0);
   const fixture = row => row.match;
   return {
+    ...(interrupted && {interrupted}),
     past:past.sort(recent).slice(0,previous).map(fixture),
     live:live.sort(byTime).map(fixture),
     next:next.sort(byTime).slice(0,upcoming).map(fixture),
@@ -105,8 +112,8 @@ export function matchWindow(attrs, config, lang) {
     if (filtered.length || explicit) scoped = filtered;
   }
   const count = matchCount(config,'upcoming');
-  const {past,live,next} = partitionFixtures(team, scoped, matchCount(config,'previous'), count + 1);
-  const main = live[0] || next.shift();
+  const {past,live,next,interrupted} = partitionFixtures(team, scoped, matchCount(config,'previous'), count + 1);
+  const main = live[0] || interrupted || next.shift();
   return {past, main, next: next.slice(0, count), team};
 }
 

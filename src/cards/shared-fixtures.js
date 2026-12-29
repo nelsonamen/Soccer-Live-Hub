@@ -1,8 +1,9 @@
 import {css, html} from 'lit';
 import {dateFormatter, formatDateOnly, parseMatchDate, t} from '../i18n.js';
+import {liveIndicator, interruptionLabel} from './shared-match-status.js';
 import {localizeTeamName} from './shared-localization.js';
 import {resolveMatchOutcome, isTeamResultForSide} from './shared-match-result.js';
-import {scoreText, shootoutText} from './shared-score.js';
+import {scoreText, finalStatusText} from './shared-score.js';
 
 export function formBadge(result, lang) {
   return result ? html`<span class="form-badge ${result}" title=${t('profile.' + ({W:'wins',D:'draws',L:'losses'})[result], lang)}>${t('form.' + result, lang)}</span>` : '';
@@ -12,6 +13,7 @@ export function formBadge(result, lang) {
 export function fixtureList(title, matches, team, lang, open, timeZone) {
   if (!matches.length) return '';
   const clock = dateFormatter('clock',lang,timeZone);
+  const translate = key => t(key,lang);
   return html`<div class="fixture-list">
     <h4>${title}</h4>
     <div class="fixture-rows">${matches.map(m => {
@@ -19,19 +21,19 @@ export function fixtureList(title, matches, team, lang, open, timeZone) {
       const result = team && isTeamResultForSide(m, team);
       const stamp = m.date_iso || m.date;
       const parsed = parseMatchDate(stamp);
-      const penalties = shootoutText(outcome, t('status.pen_short',lang));
-      const score = outcome.isPending
+      const stop = interruptionLabel(outcome.statusCode,lang);
+      const score = stop ? t('match.vs',lang) : outcome.isPending
         ? (parsed && !m.time_tbd ? clock.format(parsed) : t('match.vs',lang))
         : `${scoreText(m.home_score, '–')} – ${scoreText(m.away_score, '–')}`;
-      const sub = outcome.isLive ? m.clock || t('status.live', lang)
-        : penalties || (outcome.statusCode === 'AET' ? t('status.aet',lang) : '');
+      const sub = outcome.isLive ? liveIndicator(m,lang)
+        : stop || finalStatusText(outcome, translate, true);
       const crest = side => {
         const logo = m[side + '_logo'];
         return logo && logo !== 'N/A' ? html`<img src=${logo} alt="" loading="lazy"
           @error=${e => e.target.hidden = true} @load=${e => e.target.hidden = false}>` : '';
       };
       return html`<button class="fixture" data-event=${m.event_id || ''} type="button" aria-haspopup="dialog" @click=${() => open(m)}>
-        <time>${formatDateOnly(stamp,lang) || ''}</time>
+        <time>${formatDateOnly(stamp,lang,timeZone) || ''}</time>
         <span class="fixture-side home"><span>${localizeTeamName(m.home_team,lang)}</span>${crest('home')}</span>
         <b class="fixture-score ${result || ''}">${score}${sub ? html`<small>${sub}</small>` : ''}</b>
         <span class="fixture-side away">${crest('away')}<span>${localizeTeamName(m.away_team,lang)}</span></span>
@@ -42,10 +44,12 @@ export function fixtureList(title, matches, team, lang, open, timeZone) {
 }
 
 export const fixtureStyles = css`
+  .fixture:has(.slh-live.verbose) {--score-width:84px}
+  .fixture-score .slh-live {font-size:9px;max-width:100%;box-sizing:border-box}
   .fixture-list{container-type:inline-size;margin:14px 0;color:var(--cl-text)}
   .fixture-list h4,.slh-standing .recent h4{margin:0 0 8px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--cl-text-2)}
   .fixture-rows{overflow:hidden;border:1px solid var(--cl-divider);border-radius:12px}
-  .fixture-list button.fixture{display:grid;grid-template-columns:52px minmax(0,1fr) 64px minmax(0,1fr) 52px;width:100%;box-sizing:border-box;
+  .fixture-list button.fixture{display:grid;grid-template-columns:52px minmax(0,1fr) var(--score-width,64px) minmax(0,1fr) 52px;width:100%;box-sizing:border-box;
     background:none;color:inherit;align-items:center;text-align:center;padding:7px 10px;gap:7px;min-height:43px;cursor:pointer;
     border:0;font:inherit;font-weight:600;font-size:13px;font-variant-numeric:tabular-nums}
   .fixture-list .fixture+.fixture{border-top:1px solid var(--cl-divider)}
@@ -65,12 +69,12 @@ export const fixtureStyles = css`
   .form-badge,.fixture-score:is(.W,.D,.L),.slh-standing dl>div{color:var(--tone,var(--cl-text));background:color-mix(in srgb,var(--tone,var(--cl-text)) 10%,var(--cl-bg))}
   .form-badge{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;font-size:11px;font-weight:800}
   @container(max-width:500px){
-    .fixture-list button.fixture{padding:7px 5px;gap:4px;grid-template-columns:36px minmax(0,1fr) 48px minmax(0,1fr) 30px;font-size:12px}
+    .fixture-list button.fixture{padding:7px 5px;gap:4px;grid-template-columns:36px minmax(0,1fr) var(--score-width,48px) minmax(0,1fr) 30px;font-size:12px}
     .fixture time{font-size:10px;text-align:center}.fixture-side,.fixture-end{gap:4px}.fixture-side img{width:17px;height:17px}
     .fixture-score{font-size:12px}.fixture-end:has(.form-badge) span[aria-hidden]{display:none}
   }
   @container(max-width:326px){
     .fixture-side{flex-direction:column;text-align:center!important}.fixture-side.home img{order:-1}
-    .fixture-list button.fixture{font-size:11px;grid-template-columns:32px minmax(0,1fr) 43px minmax(0,1fr) 23px}
+    .fixture-list button.fixture{font-size:11px;grid-template-columns:32px minmax(0,1fr) var(--score-width,43px) minmax(0,1fr) 23px}
   }
 `;

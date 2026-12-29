@@ -97,10 +97,13 @@ const TRANSLATIONS = {
     'status.finished': 'Finished',
     'status.full_time': 'Full Time',
     'status.tr': 'FT',
+    'status.extra_time_short': 'ET',
     'status.aet': 'AET',
     'status.pen': 'PEN',
     'status.pen_short': 'pen.',
-    'status.pst': 'PPD',
+    'status.pst': 'Postponed',
+    'status.susp': 'Suspended',
+    'status.canc': 'Cancelled',
     'status.halftime': 'Halftime',
     'status.first_half': '1st Half',
     'status.second_half': '2nd Half',
@@ -221,9 +224,7 @@ const TRANSLATIONS = {
 
     // Time relative
     'time.today': 'Today',
-    'time.in_n_min': 'in {n} min',
-    'time.in_n_h': 'in {n} h',
-    'time.in_duration': 'in {value}',
+    'time.tomorrow': 'Tomorrow',
 
     // Standings zones
     'zone.champions': 'Champions',
@@ -261,13 +262,6 @@ const TRANSLATIONS = {
     'popup.timeline': 'Timeline',
     'popup.h2h': 'Head-to-head',
     'popup.ratings': 'Player ratings',
-    'popup.duration_day': '{n} day',
-    'popup.duration_days': '{n} days',
-    'popup.duration_hour': '{n} hour',
-    'popup.duration_hours': '{n} hours',
-    'popup.duration_minute': '{n} minute',
-    'popup.duration_minutes': '{n} minutes',
-    'popup.duration_and': 'and',
     'popup.player_of_match': 'Player of the match',
     'popup.substitutes': 'Substitutes',
 
@@ -333,7 +327,6 @@ const TRANSLATIONS = {
     'editor.standings_entity': 'Standings entity',
     'editor.standings_group': 'Group',
     'editor.all_groups': 'All',
-    'time.now': 'now',
     'editor.show': 'Show',
   },
   pt: {
@@ -387,13 +380,6 @@ const TRANSLATIONS = {
     'editor.section_display': 'Apresentação',
     'editor.show': 'Mostrar',
     'match.expected': 'Esperado',
-    'popup.duration_and': 'e',
-    'popup.duration_day': '{n} dia',
-    'popup.duration_days': '{n} dias',
-    'popup.duration_hour': '{n} hora',
-    'popup.duration_hours': '{n} horas',
-    'popup.duration_minute': '{n} minuto',
-    'popup.duration_minutes': '{n} minutos',
     'popup.player_of_match': 'Homem do jogo',
     'popup.ratings': 'Notas dos jogadores',
     'popup.substitutes': 'Suplentes',
@@ -465,10 +451,13 @@ const TRANSLATIONS = {
     'status.finished': 'Terminado',
     'status.full_time': 'Tempo normal',
     'status.tr': 'TR',
+    'status.extra_time_short': 'Prol.',
     'status.aet': 'AP',
     'status.pen': 'PEN',
     'status.pen_short': 'pen.',
     'status.pst': 'Adiado',
+    'status.susp': 'Suspenso',
+    'status.canc': 'Cancelado',
     'status.halftime': 'Intervalo',
     'status.first_half': '1.ª parte',
     'status.second_half': '2.ª parte',
@@ -575,10 +564,7 @@ const TRANSLATIONS = {
     'team.off_season': 'Nova época em breve',
 
     'time.today': 'Hoje',
-    'time.now': 'agora',
-    'time.in_n_min': 'em {n} min',
-    'time.in_n_h': 'em {n} h',
-    'time.in_duration': 'em {value}',
+    'time.tomorrow': 'Amanhã',
 
     'zone.champions': 'Champions League',
     'zone.europa': 'Europa League',
@@ -719,7 +705,7 @@ const formats = {
   full: {day:'2-digit', month:'2-digit', year:'numeric'},
   weekday: {weekday:'short'},
   clock: {hour:'2-digit', minute:'2-digit', hourCycle:'h23'},
-  dayKey: {year:'numeric', month:'numeric', day:'numeric'},
+  dayKey: {year:'numeric', month:'2-digit', day:'2-digit'},
 };
 const formatters = new Map();
 
@@ -728,7 +714,13 @@ export function dateFormatter(preset, lang, timeZone) {
   const key = preset + locale;
   const last = formatters.get(key);
   if (last && last.timeZone === timeZone) return last.formatter;
-  const formatter = new Intl.DateTimeFormat(locale, {...formats[preset], timeZone});
+  let formatter;
+  try {
+    formatter = new Intl.DateTimeFormat(locale, {...formats[preset], timeZone:timeZone || undefined});
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    formatter = new Intl.DateTimeFormat(locale, formats[preset]);
+  }
   formatters.set(key, {timeZone, formatter});
   return formatter;
 }
@@ -760,70 +752,68 @@ export function parseMatchTimestamp(dateStr) {
   return date ? date.getTime() : 0;
 }
 
-/**
- * Formats a sensor date string ("dd-mm-yyyy hh:mm") for display.
- * Today's matches → time only ("12:15").
- * Other dates → locale-aware short date + time ("8/9 12:15" for en-GB)
- * @param {string} dateStr  Sensor date like "08-09-2025 12:15"
- * @param {string} lang     Language code from resolveLang()
- * @returns {string}
- */
-export function formatMatchDate(dateStr, lang) {
-  if (!dateStr) return '';
-  const date = parseMatchDate(dateStr);
-  if (!date) return dateStr;
-  const hh = String(date.getHours()).padStart(2, '0');
-  const min = String(date.getMinutes()).padStart(2, '0');
-  const now = new Date();
-  const timeStr = `${hh}:${min}`;
-
-  if (
-    date.getDate() === now.getDate() &&
-    date.getMonth() === now.getMonth() &&
-    date.getFullYear() === now.getFullYear()
-  ) return timeStr;
-
-  try {
-    const datePart = dateFormatter('numeric', lang).format(date);
-    return `${datePart} ${timeStr}`;
-  } catch (_) {
-    return `${date.getDate()}/${date.getMonth() + 1} ${timeStr}`;
+// Compare the local calendar dates, independently of the length of the day.
+// A Lisbon day can have 23 or 25 hours when daylight saving changes.
+export function localDateParts(date, timeZone) {
+  const parts = {};
+  for (const {type,value} of dateFormatter('dayKey', null, timeZone).formatToParts(date)) {
+    if (type !== 'literal') parts[type] = value;
   }
+  return parts;
 }
 
-/**
- * Date-only display for past match results ("14 jun", "28 Jun", "14 giu").
- * Uses locale short month name, no time component.
- */
-export function formatDateOnly(dateStr, lang) {
-  if (!dateStr) return '';
-  const date = parseMatchDate(dateStr);
-  if (!date) return dateStr.split(' ')[0] || dateStr;
-  try {
-    return dateFormatter('short', lang).format(date);
-  } catch (_) {
-    const m = dateStr.match(/^(\d{2})-(\d{2})-(\d{4})/);
-    return m ? `${+m[1]}/${+m[2]}` : dateStr;
-  }
+function localDay({year,month,day}) {
+  return Date.UTC(+year, +month - 1, +day) / 86400000;
 }
 
-/**
- * Full date+time for badge displays (always shows date, even for today).
- * nl-NL → "26-06-2026 01:00", en-GB → "26/06/2026 01:00", de-DE → "26.06.2026 01:00"
- */
-export function formatMatchDateFull(dateStr, lang) {
-  if (!dateStr) return '';
-  const date = parseMatchDate(dateStr);
-  if (!date) return dateStr;
-  const hh = String(date.getHours()).padStart(2, '0');
-  const min = String(date.getMinutes()).padStart(2, '0');
-  try {
-    const datePart = dateFormatter('full', lang).format(date);
-    // Prefix the short weekday so the day of week is
-    // visible at a glance on badge/date displays.
-    const weekday = dateFormatter('weekday', lang).format(date).replace(/\.$/, '');
-    return `${weekday} ${datePart} ${hh}:${min}`;
-  } catch (_) {
-    return dateStr;
+export function formatKickoff(match, lang, timeZone, now = Date.now()) {
+  const date = parseMatchDate(match?.date_iso || match?.date);
+  if (!date) return t('bracket.tbd', lang);
+  const parts = localDateParts(date, timeZone);
+  const distance = localDay(parts) - localDay(localDateParts(now, timeZone));
+  const label = distance === 0 ? t('time.today', lang) :
+    distance === 1 ? t('time.tomorrow', lang) : `${parts.day}/${parts.month}`;
+  const time = match.time_tbd ? t('bracket.tbd',lang) : dateFormatter('clock',lang,timeZone).format(date);
+  return `${label} · ${time}`;
+}
+
+// Find the next change of local date to the minute, even across DST. All
+// cards in the same timezone can use the same deadline until it passes.
+let midnight;
+export function nextDayDelay(timeZone, now = Date.now()) {
+  if (!midnight || midnight.zone !== timeZone || now < midnight.start || now >= midnight.end) {
+    const days = dateFormatter('dayKey', null, timeZone);
+    const today = days.format(now);
+    let lo = Math.floor(now / 60000), hi = lo + 26 * 60;
+    while (lo + 1 < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (days.format(mid * 60000) === today) lo = mid;
+      else hi = mid;
+    }
+    midnight = {zone:timeZone, start:now, end:hi * 60000};
   }
+  return midnight.end - now;
+}
+
+export function formatMatchDate(dateStr, lang, timeZone) {
+  const date = parseMatchDate(dateStr);
+  if (!date) return '';
+  const time = dateFormatter('clock', lang, timeZone).format(date);
+  const days = dateFormatter('dayKey', null, timeZone);
+  return days.format(date) === days.format(Date.now()) ? time
+    : `${dateFormatter('numeric', lang, timeZone).format(date)} ${time}`;
+}
+
+export function formatDateOnly(dateStr, lang, timeZone) {
+  const date = parseMatchDate(dateStr);
+  return date ? dateFormatter('short', lang, timeZone).format(date) : '';
+}
+
+export function formatMatchDateFull(dateStr, lang, timeZone, timeTbd = false) {
+  const date = parseMatchDate(dateStr);
+  if (!date) return '';
+  const weekday = dateFormatter('weekday', lang, timeZone).format(date).replace(/\.$/, '');
+  const display = dateFormatter('full', lang, timeZone).format(date);
+  const time = timeTbd ? t('bracket.tbd', lang) : dateFormatter('clock', lang, timeZone).format(date);
+  return `${weekday} ${display} ${time}`;
 }

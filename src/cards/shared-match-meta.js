@@ -1,9 +1,10 @@
 import { html, css } from 'lit';
 import { formatMatchDateFull } from '../i18n.js';
 
-export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = false, hideBroadcasts = false } = {}) => {
+export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = false, timeZone, hideBroadcasts = false } = {}) => {
   if (!match) return html``;
 
+  const date = showDate && formatMatchDateFull(match.date_iso || match.date, lang, timeZone, match.time_tbd);
   const venue       = match.venue      && match.venue      !== 'N/A' ? match.venue      : '';
   const venueCity   = match.venue_city && match.venue_city !== 'N/A' ? match.venue_city : '';
   const venueLabel  = venue ? (venueCity ? `${venue}, ${venueCity}` : venue) : '';
@@ -36,7 +37,7 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = fal
       </div>
     ` : ''}
 
-    ${venueLabel || showDate ? html`
+    ${venueLabel || date ? html`
       <div class="smm-venue-row">
         ${venueLabel ? html`
           <div class="smm-venue">
@@ -47,13 +48,13 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = fal
             <span title="${neutralSite ? (t('ui.neutral_site') || 'Neutral venue') : ''}">${venueLabel}${neutralSite ? ' ⚖️' : ''}</span>
           </div>
         ` : ''}
-        ${showDate && match.date ? html`
+        ${date ? html`
           <div class="smm-date">
             <svg class="smm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"/>
               <polyline points="12 6 12 12 16 14"/>
             </svg>
-            <span>${formatMatchDateFull(match.date, lang) || match.date}</span>
+            <span>${date}</span>
           </div>
         ` : ''}
       </div>

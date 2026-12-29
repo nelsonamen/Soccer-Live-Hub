@@ -1,12 +1,13 @@
+import {createModal, closeModal, renderModal} from './shared-modal.js';
 import { localizeTeamName } from './shared-localization.js';
 import { displayCompetitionName } from './shared-competition.js';
 import { resolveRoundInfo } from './Bracket/bracket-model.js';
 import { matchCrests, matchRow } from './shared-match-row.js';
 import { historicalH2H } from './shared-archive-model.js';
-import { css, html, render } from 'lit';
-import { t, formatMatchDate, formatDateOnly, parseMatchDate, resolveLang } from '../i18n.js';
-import { scoreText, shootoutText, finalStatusText } from './shared-score.js';
-import { translateMatchStatus } from './shared-event-i18n.js';
+import { css, html } from 'lit';
+import { t, dateFormatter, formatMatchDate, formatDateOnly, parseMatchDate, resolveLang } from '../i18n.js';
+import { scoreText, finalStatusText } from './shared-score.js';
+import { interruptionLabel, liveIndicator } from './shared-match-status.js';
 import { pitchStyles } from './shared-pitch.js';
 import { PopupDetails, updatedMatch } from './shared-detail-loader.js';
 import { renderPopupStats, renderGameDetails, renderTeamContext, renderPopupLineup, popupSectionStyles, renderPopupTimeline } from './shared-match-sections.js';
@@ -14,57 +15,9 @@ import { resolveMatchOutcome, headToHeadResult } from './shared-match-result.js'
 
 const popupStyles = css`
   ${pitchStyles}
-  .soccer-live-popup-portal {
-    border: 0;
-    padding: 0;
-    margin: auto;
-    max-width: none;
-    max-height: none;
-    width: 100vw;
-    height: 100vh;
-    background: transparent;
-    color: inherit;
-    overflow: hidden;
-  }
-  .soccer-live-popup-portal::backdrop {
-    background: rgba(0,0,0,0.72);
-    backdrop-filter: blur(8px);
-  }
-  .popup-overlay {
-    position: fixed;
-    inset: 0;
-    pointer-events: auto;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    overflow: auto;
-    padding: 16px;
-    box-sizing: border-box;
-    font-family: var(--primary-font-family, sans-serif);
-  }
-  .popup-box {
-    background: var(--cl-bg, #1a1f2e);
-    border: 1px solid var(--cl-divider, rgba(255,255,255,0.08));
-    border-radius: 20px;
-    box-shadow: 0 24px 64px rgba(0,0,0,0.6);
-    color: var(--cl-text, #f8fafc);
-    max-height: 85vh;
-    max-width: 560px;
-    width: 100%;
-    overflow-y: auto;
-    padding: 24px;
-    margin: auto;
-    box-sizing: border-box;
-  }
-  .popup-dismiss{margin-left:auto;background:none;color:var(--cl-text);font-size:24px;min-width:36px;height:36px;border-radius:50%;border:0;cursor:pointer}
-  .popup-dismiss:hover{background:var(--cl-divider)}
   .lmp-potm,.lmp-rated-row{display:flex;align-items:center;gap:8px;padding:5px 0}
   .lmp-rating{margin-left:auto;color:white;padding:2px 6px;border-radius:6px}
   .lmp-potm-label{color:var(--cl-accent)}
-  .popup-title {
-    position:sticky;top:0;z-index:3;display:flex;align-items:center;
-    background:var(--cl-bg);box-shadow:0 -24px var(--cl-bg);margin:0 0 10px;font-size:17px;font-weight:750;
-  }
   .popup-legs { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
   .popup-legs button { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 12px; background: transparent; color: inherit; border: 1px solid var(--cl-divider); cursor: pointer; }
   .popup-legs button[aria-pressed="true"] { border-color: var(--cl-accent); font-weight: 700; }
@@ -72,7 +25,7 @@ const popupStyles = css`
   .popup-team-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .popup-team-name { font-size: 12px; font-weight: 700; text-align: center; color: var(--cl-text, #f8fafc); line-height: 1.25; word-break: break-word; }
   .popup-logo { width: 72px; height: 72px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4)); }
-  .popup-score-center { flex: 0 0 auto; text-align: center; padding-top: 14px; }
+  .popup-score-center { flex: 0 0 auto; max-width:42%;overflow-wrap:anywhere; text-align: center; padding-top: 14px; }
   .popup-score { font-size: 42px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
   .popup-score-sep { opacity: 0.4; }
   .popup-clock { font-size: 12px; color: var(--cl-text-2, #94a3b8); margin-top: 8px; font-weight: 600; }
@@ -116,14 +69,11 @@ const popupStyles = css`
     font-size: 14px;
   }
   @media (max-width: 600px) {
-    .popup-box { padding: 16px; }
     .popup-logo { width: 52px; height: 52px; }
     .popup-score { font-size: 32px; }
     .popup-score-center { padding-top: 10px; }
   }
   @media (max-width: 420px) {
-    .popup-overlay {padding-inline:8px}
-    .popup-box {padding-inline:10px}
     .popup-box .mp-section, .popup-box .popup-section {padding-inline:8px}
   }
   ${popupSectionStyles}
@@ -139,6 +89,8 @@ export class MatchDialog {
     return resolveLang(this.host.hass, this.host._config || this.host.config);
   }
 
+  get timeZone() { return this.host.hass?.config?.time_zone; }
+
   _t(key, vars) {
     return t(key, this.lang, vars);
   }
@@ -148,22 +100,13 @@ export class MatchDialog {
     this.source = source;
     this.games = matches.map(match => ({ match, details: new PopupDetails() }));
     this.index = matches.length > 1 && (matches[1].state === 'in' || matches[0].state === 'post') ? 1 : 0;
-    const dialog = this.dialog = document.createElement('dialog');
-    dialog.className = 'soccer-live-popup-portal';
-    dialog.setAttribute('aria-label', this._t('popup.match_details'));
-    dialog.addEventListener('cancel', event => {
-      event.preventDefault();
-      this.close();
-    });
-    document.body.appendChild(dialog);
-    this._copyPopupThemeVars(dialog);
+    this.dialog = createModal('soccer-live-popup-portal', () => this.close());
     this._render();
-    if (dialog.showModal) dialog.showModal();
-    else dialog.setAttribute('open', '');
   }
 
   update(source) {
-    if (!this.dialog || this.source === source) return;
+    if (!this.dialog || (this.source === source && this.lang === this.shownLang &&
+        this.timeZone === this.shownZone && this.host.hass?.themes === this.dialog._theme)) return;
     if (!source || ['config_entry_id', 'league_slug', 'season_year'].some(key =>
       source[key] != null && this.source?.[key] != null && source[key] !== this.source[key])) {
       this.close();
@@ -181,8 +124,7 @@ export class MatchDialog {
     for (const game of this.games) game.details.clear();
     this.games = null;
     this.source = null;
-    this.dialog.close?.();
-    this.dialog.remove();
+    closeModal(this.dialog);
     this.dialog = null;
   }
 
@@ -192,7 +134,12 @@ export class MatchDialog {
     const match = game.details.read(this.host.hass, this.source, game.match, () => {
       if (this.games?.[this.index] === game) this._render();
     });
-    render(html`<style>${popupStyles.cssText}</style>${this._renderPopup(match)}`, this.dialog);
+    this.shownLang = this.lang;
+    this.shownZone = this.timeZone;
+    renderModal(this.dialog, this.host, {
+      title:this._t('popup.match_details'), lang:this.shownLang, panel:'popup-box',
+      cssText:popupStyles.cssText, content:this._renderPopup(match),
+    });
   }
 
   _renderLegs() {
@@ -203,24 +150,6 @@ export class MatchDialog {
         ${this._t(index === 0 ? 'bracket.first_leg' : 'bracket.second_leg')}
       </button>`)}
     </div>`;
-  }
-
-  _copyPopupThemeVars(target) {
-    const styles = getComputedStyle(this.host);
-    [
-      '--cl-bg',
-      '--cl-text',
-      '--cl-text-2',
-      '--cl-divider',
-      '--cl-accent',
-      '--cl-accent-2',
-      '--cl-accent-rgb',
-      '--cl-win',
-      '--cl-loss',
-    ].forEach(name => {
-      const value = styles.getPropertyValue(name);
-      if (value) target.style.setProperty(name, value);
-    });
   }
 
   separateEvents(details) {
@@ -276,10 +205,9 @@ export class MatchDialog {
 
   _renderPopup(m) {
     const translate = (key, vars) => this._t(key, vars);
-    const isPre  = m.state === 'pre';
-    const isLive = m.state === 'in';
-    const isFt   = m.state === 'post';
-    const date = (m.time_tbd ? formatDateOnly : formatMatchDate)(m.date_iso || m.date, this.lang);
+    const outcome = resolveMatchOutcome(m);
+    const isFt = outcome.completed;
+    const date = (m.time_tbd ? formatDateOnly : formatMatchDate)(m.date_iso || m.date, this.lang, this.timeZone);
     const logo = url => url && url !== 'N/A' ? html`
       <img class="popup-logo" src=${url} alt="" @error=${e => { e.target.style.display = 'none'; }}
            @load=${e => { e.target.style.display = ''; }}>` : '';
@@ -297,41 +225,29 @@ export class MatchDialog {
       this._renderPopupH2H(m, crest),
       renderTeamContext(m, translate, this.lang, crest),
     ]);
-    const clock = isLive
-      ? ((m.clock && m.clock !== 'N/A') ? m.clock : translateMatchStatus(m.status, key => this._t(key)) || this._t('status.live'))
-      : isFt
-        ? finalStatusText(resolveMatchOutcome(m), translate)
-        : isPre ? date : '';
+    const clock = interruptionLabel(outcome.statusCode,this.lang) ||
+      (outcome.isLive ? liveIndicator(m,this.lang)
+        : isFt ? finalStatusText(outcome, translate) : date);
     return html`
-      <div
-        class="popup-overlay"
-        @click="${e => { if (e.target === e.currentTarget) this.close(); }}"
-      >
-        <div class="popup-box" @click="${e => e.stopPropagation()}">
-          <h3 class="popup-title" tabindex="-1" autofocus>${this._t('popup.match_details')}
-            <button type="button" class="popup-dismiss" aria-label=${translate('generic.close')} @click=${() => this.close()}>×</button>
-          </h3>
-          ${subtitle ? html`<div class="slh-game-info">${subtitle}</div>` : ''}
-          ${this._renderLegs()}
-          <div class="popup-score-row">
-            <div class="popup-team-col">
-              ${logo(m.home_logo)}
-              <div class="popup-team-name">${localizeTeamName(m.home_team,this.lang)}</div>
-            </div>
-            <div class="popup-score-center">
-              <div class="popup-score">${isPre ? this._t('match.vs') : html`${scoreText(m.home_score, '-')}<span class="popup-score-sep"> - </span>${scoreText(m.away_score, '-')}`}</div>
-              ${clock ? html`<div class="popup-clock">${clock}</div>` : ''}
-            </div>
-            <div class="popup-team-col">
-              ${logo(m.away_logo)}
-              <div class="popup-team-name">${localizeTeamName(m.away_team,this.lang)}</div>
-            </div>
-          </div>
-          ${isFt && date ? html`<div class="slh-game-info">${date}</div>` : ''}
-          ${details}
-          <button class="popup-close-btn" @click="${() => this.close()}">${this._t('generic.close')}</button>
+      ${subtitle ? html`<div class="slh-game-info">${subtitle}</div>` : ''}
+      ${this._renderLegs()}
+      <div class="popup-score-row">
+        <div class="popup-team-col">
+          ${logo(m.home_logo)}
+          <div class="popup-team-name">${localizeTeamName(m.home_team,this.lang)}</div>
+        </div>
+        <div class="popup-score-center">
+          <div class="popup-score">${outcome.isPending || outcome.isPostponed ? this._t('match.vs') : html`${scoreText(m.home_score, '-')}<span class="popup-score-sep"> - </span>${scoreText(m.away_score, '-')}`}</div>
+          ${clock ? html`<div class="popup-clock">${clock}</div>` : ''}
+        </div>
+        <div class="popup-team-col">
+          ${logo(m.away_logo)}
+          <div class="popup-team-name">${localizeTeamName(m.away_team,this.lang)}</div>
         </div>
       </div>
+      ${isFt && date ? html`<div class="slh-game-info">${date}</div>` : ''}
+      ${details}
+      <button class="popup-close-btn" @click="${() => this.close()}">${this._t('generic.close')}</button>
     `;
   }
 
@@ -425,9 +341,9 @@ export class MatchDialog {
         <ul class="popup-h2h-list">
           ${h2h.slice(0, 8).map((g, index) => {
             const {outcome} = records[index];
-            const pens = shootoutText(outcome, this._t('status.pen_short'));
-            const parsedDate = parseMatchDate(g.date || g.date_iso);
-            const dt = parsedDate ? parsedDate.toLocaleDateString(lang) : '';
+            const extra = finalStatusText(outcome, key => this._t(key), true);
+            const played = parseMatchDate(g.date_iso || g.date);
+            const dt = played ? dateFormatter('full',lang,this.timeZone).format(played) : '';
             return html`
               <li class="popup-h2h-row">
                 ${matchRow({
@@ -437,7 +353,7 @@ export class MatchDialog {
                   away:{name:localizeTeamName(g.away_team,lang), winner:outcome.winnerSide === 'away',
                     logo:crest(g.away_team, g.away_id, g.away_logo)},
                   score:`${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}`,
-                  extra:pens,
+                  extra,
                 })}
               </li>
               <li class="popup-h2h-date">${dt}</li>`;

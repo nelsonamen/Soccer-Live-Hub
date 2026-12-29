@@ -25,7 +25,15 @@ Portuguese follow Home Assistant, with English as the fallback.
 | **Matches** | Follow a live match or the next kickoff. Select up to five results and five further fixtures. Open any match for details. |
 | **Standings** | Browse league tables, groups and knockout rounds. Select a team for its record, recent form and fixtures. |
 
+The kickoff badge uses the Home Assistant time zone and switches between
+**Today**, **Tomorrow** and a day/month date at local midnight. The full date
+stays next to the venue. When ESPN reports halftime, an amber pause badge
+replaces the live minute until play resumes.
+
 The calendar button opens the full competition schedule when one is available.
+Use **Escape** or the close button to return to the previous view. Dialogs keep
+the background dimmed even when blur is unavailable. If scrolling repeatedly
+drops frames, the card turns off blur until the page reloads.
 The screenshot shows sample data with two matches on each side of the featured game.
 
 ## Installation
