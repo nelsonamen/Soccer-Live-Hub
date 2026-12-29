@@ -31,9 +31,8 @@ stays next to the venue. When ESPN reports halftime, an amber pause badge
 replaces the live minute until play resumes.
 
 The calendar button opens the full competition schedule when one is available.
-Use **Escape** or the close button to return to the previous view. Dialogs keep
-the background dimmed even when blur is unavailable. If scrolling repeatedly
-drops frames, the card turns off blur until the page reloads.
+Use **Escape** or the close button to return to the previous view. Dialogs dim
+the dashboard without blurring it and keep the active card theme.
 The screenshot shows sample data with two matches on each side of the featured game.
 
 ## Installation

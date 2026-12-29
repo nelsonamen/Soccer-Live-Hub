@@ -6,14 +6,14 @@ The baseline is the local build of v4.2.1 at `0b357cc`. The comparison uses the 
 
 The kickoff badge updates its text at local midnight in the Home Assistant time zone.
 Its timer stops on a live result or disconnect. A single modal backdrop dims the
-dashboard. Blur is limited to 3 px and respects reduced transparency. On the first
-scroll in a dialog, five frame intervals above 28 ms out of eight disable blur until
-the page reloads. Other dialog features remain active.
+dashboard by 60%. The card no longer applies backdrop blur or measures frame
+intervals while scrolling. The calendar reads theme colours from the visible
+module even when a different tab supplies its fixtures.
 
-A separate check used 42 simulated fixtures and Chromium without GPU acceleration.
+A separate check of v4.2.3 used 42 simulated fixtures and Chromium without GPU acceleration.
 At 375 px the median frame interval during scrolling was 16.7 ms with or without blur.
 At 1280 px it rose to 33.3 ms with continuous blur. Once the fallback activated, the
-median returned to 16.7 ms. The initial samples can still be slow. These measurements
+median returned to 16.7 ms. The initial samples were still slow. These measurements
 describe the local browser test only.
 
 ## What changed in v4.2.2

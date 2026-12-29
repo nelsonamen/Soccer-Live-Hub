@@ -1605,7 +1605,7 @@ for (const [width,appearance,language] of [[320,'dark','pt'], [1280,'light','en'
           box.height <= innerHeight - 26 && d.scrollWidth <= d.clientWidth,
         locked:[document.body,document.documentElement].every(el => getComputedStyle(el).overflow === 'hidden')};
     });
-    const normal = {modal:true,blur:'blur(3px)',backdrop:'rgba(0, 0, 0, 0.6)',accent:'rgb(0, 102, 187)',
+    const normal = {modal:true,blur:'none',backdrop:'rgba(0, 0, 0, 0.6)',accent:'rgb(0, 102, 187)',
       base:appearance === 'dark' ? 'rgb(15, 23, 42)' : 'rgb(255, 255, 255)',fits:true,locked:true};
     expect(await modalState(calendar)).toEqual(normal);
     expect(await calendar.evaluate(el => el.offsetHeight)).toBeLessThan(400);
@@ -1613,7 +1613,7 @@ for (const [width,appearance,language] of [[320,'dark','pt'], [1280,'light','en'
     await page.mouse.wheel(0,360);
     await calendar.locator('.sched-match').press('Enter');
     await expect(popup.locator('.popup-clock')).toHaveText(paused);
-    expect(await modalState(calendar)).toEqual({...normal,blur:'none',backdrop:'rgba(0, 0, 0, 0)'});
+    expect(await modalState(calendar)).toEqual({...normal,backdrop:'rgba(0, 0, 0, 0)'});
     expect(await modalState(popup)).toEqual(normal);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     for (const [status,minute,text] of [
@@ -1676,9 +1676,7 @@ test('a long modal scrolls inside a shadow root and stays dimmed without blur', 
     }};
     hub.style.setProperty('--ha-card-background','rgba(32,40,52,0.5)');
     hub.style.setProperty('--primary-text-color','#ffffff');
-    const fallback = document.createElement('style');
-    fallback.textContent = 'dialog::backdrop{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}';
-    root.append(fallback,hub);
+    root.append(hub);
   });
   const calendar = page.locator('dialog.slh-calendar');
   await page.locator('.schedule-button').click();
@@ -1697,20 +1695,74 @@ test('a long modal scrolls inside a shadow root and stays dimmed without blur', 
   await calendar.locator('.sched-match').last().click();
   await page.locator('dialog.soccer-live-popup-portal .popup-dismiss').click();
   expect(await calendar.locator('.slh-content').evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  // A native close queues its event. A sensor refresh in the meantime must
+  // leave the details closed and the calendar as the only remaining modal.
+  await calendar.locator('.sched-match').last().click();
+  const stayedClosed = await calendar.evaluate(async d => {
+    const details = document.querySelector('dialog.soccer-live-popup-portal');
+    const hub = d.closest('soccer-live-hub');
+    const hass = hub._hass;
+    const state = hass.states['sensor.calendar'];
+    details.close();
+    hub.hass = {...hass,states:{...hass.states,'sensor.calendar':{...state,attributes:{
+      ...state.attributes,matches:[...state.attributes.matches],
+    }}}};
+    await d.querySelector('soccer-live-rounds').updateComplete;
+    return !details.open;
+  });
+  expect(stayedClosed).toBe(true);
+  await expect(page.locator('dialog.soccer-live-popup-portal')).toHaveCount(0);
+  await expect(calendar).not.toHaveAttribute('data-covered','');
   await calendar.evaluate(d => d.close());
   await expect(calendar).toHaveCount(0);
-  // Simulate sustained slow frames independently of the test machine's GPU.
-  await page.locator('.schedule-button').click();
-  await calendar.evaluate(d => {
-    const raf = window.requestAnimationFrame;
-    let now = 0;
-    try {
-      window.requestAnimationFrame = fn => fn(now += 34);
-      d.querySelector('.slh-content').dispatchEvent(new Event('scroll'));
-    } finally { window.requestAnimationFrame = raf; }
-  });
-  await expect(calendar).toHaveAttribute('data-no-blur','');
-  await calendar.locator('.dismiss').click();
   expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
+  expect(errors).toEqual([]);
+});
+
+test('calendar uses the visible dark theme before and after visiting Standings', async ({page}) => {
+  await page.setViewportSize({width:393,height:873});
+  const errors = await open(page,{mode:'hub',lang:'pt-PT'});
+  await page.evaluate(() => {
+    const hub = document.createElement('soccer-live-hub');
+    const root = document.querySelector('#target');
+    root.replaceChildren();
+    root.attachShadow({mode:'open'}).append(hub);
+    hub.style.setProperty('--ha-card-background','#1c1c1c');
+    hub.style.setProperty('--primary-text-color','#ddd');
+    hub.style.setProperty('--secondary-background-color','#242424');
+    hub.setConfig({language:'pt',appearance:'ha',modules:[
+      {id:'games',type:'team',entity:'sensor.team',category:'League'},
+      {id:'table',type:'standings',entity:'sensor.calendar',category:'League'},
+    ]});
+    const matches = Array.from({length:144},(_,i) => ({
+      home_team:'FC Porto',away_team:'Vitória SC',home_score:2,away_score:1,event_id:String(i+1),
+      state:'post',league_slug:'uefa.champions',season_info:'League Phase',
+      date_iso:new Date(Date.now() - (48+i)*3600000).toISOString(),
+    }));
+    const attrs = {matches,league_slug:'uefa.champions',league_name:'UEFA Champions League',hub_domain:'soccer_live_hub'};
+    const standings_groups = [{name:'League Phase',standings:[{team_name:'FC Porto',rank:1,points:4}]}];
+    hub.hass = {...window.__previewHass,themes:{darkMode:true},states:{
+      'sensor.team':{state:'post',attributes:{...attrs,sensor_type:'team_matches_mixed',team_name:'FC Porto'}},
+      'sensor.calendar':{state:'post',attributes:{...attrs,sensor_type:'match_day',standings_groups}},
+    }};
+  });
+  const tabs = target(page).locator('.soccer-live-hub-tab-bar');
+  const calendar = page.locator('dialog.slh-calendar');
+  for (const tab of ['Jogos','Classificação','Jogos']) {
+    await tabs.getByRole('button',{name:tab,exact:true}).click();
+    if (tab === 'Classificação') {
+      await expect(target(page).locator('.standings-table th').first()).toHaveCSS('backdrop-filter','none');
+    }
+    await tabs.locator('.schedule-button').click();
+    await expect(calendar.locator('header')).toHaveCSS('color','rgb(221, 221, 221)');
+    await expect(calendar).toHaveCSS('background-color','rgb(15, 23, 42)');
+    await expect(calendar).toHaveCSS('background-image',/rgb\(28, 28, 28\)/);
+    await expect(calendar.locator('.sched-match')).toHaveCount(144);
+    await calendar.locator('.slh-content').evaluate(el => {el.scrollTop = el.scrollHeight;});
+    await expect(calendar.locator('.sched-match').last()).toBeInViewport();
+    await expect(calendar.locator('header')).toBeInViewport();
+    expect(await calendar.evaluate(el => getComputedStyle(el,'::backdrop').backdropFilter)).toBe('none');
+    await calendar.locator('.dismiss').click();
+  }
   expect(errors).toEqual([]);
 });

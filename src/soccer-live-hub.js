@@ -918,7 +918,6 @@ class SoccerLiveCard extends HTMLElement {
     const previous = this._hass;
     this._hass = hass;
     this._teamModels.clear();
-    if (this._calendar?.open) this._drawCalendar();
     if (!this._config || this._pendingRender) return;
     const wrapper = this.querySelector('.soccer-live-hub-wrapper');
     if (wrapper) {
@@ -969,6 +968,7 @@ class SoccerLiveCard extends HTMLElement {
         if (activeId !== this._activeModuleId) this._renderCard();
       }
     }
+    if (this._calendar?.open) this._drawCalendar();
   }
 
   _getModules() {
@@ -1542,7 +1542,8 @@ class SoccerLiveCard extends HTMLElement {
     const view = this._schedule(mod);
     if (!view?.matches.length) return this._closeCalendar();
     const config = dialog._config ??= {...this._config,...mod,my_team:mod.my_team || mod.team || this._config.team};
-    renderModal(dialog, this._childElements.get(mod.id) || this, {
+    // The schedule may come from an inactive tab without computed theme colours.
+    renderModal(dialog, this._contentContainer?.firstElementChild || this, {
       title:`${this._t('hub.calendar')} · ${this._getModuleCategory(mod)}`, lang:resolveLang(this._hass, this._config),
       content:html`<soccer-live-rounds .schedule=${true} .config=${config}
         .hass=${this._hass} .view=${view}></soccer-live-rounds>`,

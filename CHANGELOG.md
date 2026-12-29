@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.2.4
+
+- Fix the white calendar header in dark mode when Matches is visible and Standings supplies the fixtures.
+- Remove background blur and scroll speed monitoring to reduce rendering work on mobile devices. Dialogs still dim the dashboard by 60% and keep the configured accent colour.
+- Prevent a simultaneous Home Assistant refresh from reopening a closing dialog and leaving the dashboard unable to scroll.
+- Add regression tests for long calendars, tab switches and nested dialogs. No dashboard configuration changes are required.
+
 ## v4.2.3
 
 - Show an amber pause badge when ESPN reports halftime. Restore the red match clock when play resumes, including in knockout rounds, team profiles and open match details.

@@ -627,7 +627,6 @@ class SoccerLiveStandingsCard extends LitElement {
         position: sticky;
         top: 0;
         background: var(--cl-card-2);
-        backdrop-filter: blur(8px);
         padding: 10px 4px;
         text-align: center;
         font-size: 10px;

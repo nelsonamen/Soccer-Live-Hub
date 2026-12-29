@@ -18,11 +18,6 @@ const styles = css`
   dialog.slh-modal[open] {display:flex;flex-direction:column}
   dialog.slh-modal[open]::backdrop {background:rgb(0 0 0 / 60%)}
   dialog.slh-modal[open][data-covered]::backdrop {background:transparent}
-  @supports (backdrop-filter:blur(3px)) or (-webkit-backdrop-filter:blur(3px)) {
-    dialog.slh-modal[open]:not([data-covered]):not([data-no-blur])::backdrop {
-      -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
-    }
-  }
   .slh-modal>.slh-heading {
     display:flex;align-items:center;gap:10px;padding:10px var(--pad);
     border-bottom:1px solid var(--cl-divider,#8884);
@@ -46,33 +41,10 @@ const styles = css`
 // inside HA shadow roots. Share one scroll lock and dim only the top sheet.
 const stack = [];
 let globalStyle;
-let reduceBlur = false;
-
-// Software rendering can repaint the entire dashboard during a scroll.
-// Sample only the first scroll of a sheet. Ignore isolated missed frames.
-function checkScrollSpeed(dialog) {
-  let last, slow = 0, frames = 0;
-  function sample(now) {
-    if (document.hidden || dialog !== stack.at(-1)) return;
-    if (last !== undefined && now - last > 28) slow++;
-    last = now;
-    if (frames++ < 8) requestAnimationFrame(sample);
-    else if (slow >= 5) {
-      reduceBlur = true;
-      for (const sheet of stack) sheet.setAttribute('data-no-blur','');
-    }
-  }
-  requestAnimationFrame(sample);
-}
 
 export function createModal(name, dismiss, parent = document.body) {
   const dialog = document.createElement('dialog');
   dialog.className = 'slh-modal ' + name;
-  if (reduceBlur || matchMedia('(prefers-reduced-transparency: reduce), (update: slow)').matches) {
-    dialog.setAttribute('data-no-blur','');
-  } else {
-    dialog.addEventListener('scroll', () => checkScrollSpeed(dialog), {capture:true, once:true});
-  }
   dialog.onclose = dismiss;
   dialog.oncancel = event => { event.preventDefault(); dismiss(); };
   dialog.onclick = event => { if (event.target === dialog) dismiss(); };
@@ -110,6 +82,9 @@ function applyTheme(dialog, host) {
 }
 
 export function renderModal(dialog, host, {title, subtitle, logo, lang, content, cssText, panel = ''}) {
+  // A native close clears "open" before its close event removes the dialog.
+  // A refresh in that gap must not register the same scroll lock twice.
+  if (!dialog.isConnected || (!dialog.open && stack.includes(dialog))) return;
   if (!dialog.open || dialog._theme !== host.hass?.themes) {
     applyTheme(dialog, host);
     dialog._theme = host.hass?.themes;
