@@ -51,7 +51,7 @@ modules:
     matches_entity: sensor.example_competition_matches
     team: Portugal
 ---
-# All competitions from a single team sensor.
+# All competitions enabled for this team in the integration.
 type: custom:soccer-live-hub
 modules:
   - id: games

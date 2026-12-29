@@ -60,6 +60,7 @@
           "select_competition_for_team": "Equipa",
           "league": "Competição",
           "manual_team": "Introduzir ID da equipa na ESPN",
+          "manage_team": "Gerir competições por equipa",
           "remove": "Remover equipa ou competição"
         }
       },
@@ -88,6 +89,24 @@
           "name": "Nome"
         }
       },
+      "manage_team": {
+        "title": "Competições por equipa",
+        "data": {
+          "team_id": "Equipa"
+        }
+      },
+      "team_competitions": {
+        "title": "Competições por equipa",
+        "description": "**{team}**\n\nSeleção atual · {count}/{total} competições · Jogos da equipa ({matches}) · Sensores ({sensors})",
+        "data": {
+          "automatic": "Modo automático",
+          "competitions": "Competições"
+        },
+        "data_description": {
+          "automatic": "Acompanhar todas as competições, incluindo as novas. Desative para escolher na lista.",
+          "competitions": "Em modo manual, as novas competições ficam por selecionar. As outras equipas e as competições adicionadas separadamente mantêm-se."
+        }
+      },
       "remove": {
         "title": "Remover equipa ou competição",
         "data": {
@@ -97,7 +116,9 @@
     },
     "error": {
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
-      "invalid_id": "Introduza um ID numérico da ESPN."
+      "invalid_id": "Introduza um ID numérico da ESPN.",
+      "select_competition": "Selecione pelo menos uma competição ou ative o modo automático.",
+      "disable_automatic": "Desative o modo automático para acompanhar apenas as competições selecionadas."
     },
     "abort": {
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
@@ -158,6 +179,21 @@
         "match_id": {
           "name": "ID do jogo na ESPN"
         }
+      }
+    }
+  },
+  "selector": {
+    "competition": {
+      "options": {
+        "uefa_dot_nations": "Liga das Nações",
+        "uefa_dot_euro": "Campeonato da Europa",
+        "fifa_dot_world": "Campeonato do Mundo",
+        "fifa_dot_friendly": "Jogos particulares",
+        "por_dot_1": "Primeira Liga",
+        "por_dot_taca_dot_portugal": "Taça de Portugal",
+        "uefa_dot_champions": "Liga dos Campeões",
+        "uefa_dot_europa": "Liga Europa",
+        "uefa_dot_europa_dot_conf": "Liga Conferência"
       }
     }
   }

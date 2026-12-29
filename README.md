@@ -51,6 +51,25 @@ For manual testing copy `custom_components/soccer_live_hub` from this branch
 to `<config>/custom_components/soccer_live_hub` and follow steps 3–5 after restarting.
 A single HACS update installs both the backend and the matching card.
 
+### Choose competitions for a team
+
+New and existing teams follow all competitions automatically, including new ones
+found in ESPN schedules. To follow only the Nations League for Portugal, for example,
+open **Soccer Live Hub → Configure → Manage competitions by team**. Select Portugal
+if you follow several teams, turn off **Automatic mode**, tick only **UEFA Nations
+League** and save. The counts describe the current selection before saving.
+
+Manual mode requires at least one competition. New competitions appear unchecked
+and your choices survive gaps between seasons. Turn automatic mode back on to follow
+everything again. ESPN team schedules are still checked for discovery. Games without
+a confirmed competition are excluded in manual mode.
+
+Calendars and tables are shared. They stay active if another team needs them or you
+follow the competition separately. Otherwise the integration removes unused sensors,
+so check any automations that use them. The dashboard hides the team's excluded
+competition modules without changing saved settings. Re-enabling a competition restores
+those modules. Add a module in the editor for a new competition on an existing card.
+
 ### Upgrading from 4.0 or 4.1
 
 Update the integration in HACS, follow its restart prompt and refresh your browser.

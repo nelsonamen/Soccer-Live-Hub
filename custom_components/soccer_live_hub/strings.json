@@ -60,6 +60,7 @@
           "select_competition_for_team": "Team",
           "league": "Competition",
           "manual_team": "Enter ESPN team ID",
+          "manage_team": "Manage competitions by team",
           "remove": "Remove a team or competition"
         }
       },
@@ -88,6 +89,24 @@
           "name": "Name"
         }
       },
+      "manage_team": {
+        "title": "Competitions by team",
+        "data": {
+          "team_id": "Team"
+        }
+      },
+      "team_competitions": {
+        "title": "Competitions by team",
+        "description": "**{team}**\n\nCurrent selection · {count}/{total} competitions · Team matches ({matches}) · Sensors ({sensors})",
+        "data": {
+          "automatic": "Automatic mode",
+          "competitions": "Competitions"
+        },
+        "data_description": {
+          "automatic": "Follow all competitions, including new ones. Turn off to choose from the list.",
+          "competitions": "In manual mode, new competitions stay unchecked. Other teams and separately followed competitions are unaffected."
+        }
+      },
       "remove": {
         "title": "Remove a team or competition",
         "data": {
@@ -97,7 +116,9 @@
     },
     "error": {
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
-      "invalid_id": "Enter a numeric ESPN ID."
+      "invalid_id": "Enter a numeric ESPN ID.",
+      "select_competition": "Select at least one competition or turn on automatic mode.",
+      "disable_automatic": "Turn off automatic mode to follow only the selected competitions."
     },
     "abort": {
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
@@ -158,6 +179,21 @@
         "match_id": {
           "name": "ESPN match ID"
         }
+      }
+    }
+  },
+  "selector": {
+    "competition": {
+      "options": {
+        "uefa_dot_nations": "UEFA Nations League",
+        "uefa_dot_euro": "UEFA European Championship",
+        "fifa_dot_world": "FIFA World Cup",
+        "fifa_dot_friendly": "International Friendly",
+        "por_dot_1": "Portuguese Primeira Liga",
+        "por_dot_taca_dot_portugal": "Portuguese Cup",
+        "uefa_dot_champions": "UEFA Champions League",
+        "uefa_dot_europa": "UEFA Europa League",
+        "uefa_dot_europa_dot_conf": "UEFA Conference League"
       }
     }
   }

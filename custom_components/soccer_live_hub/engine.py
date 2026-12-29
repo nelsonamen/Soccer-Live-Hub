@@ -232,6 +232,7 @@ class Engine:
     def __init__(self, client):
         self.client = client
         self.associations = {}
+        self.available_competitions = {}
         self.snapshot = {}
         self.expiry = {}
         self.archive_expiry = {}
@@ -306,6 +307,7 @@ class Engine:
         now = now or datetime.now(UTC)
         if not settings.get("teams") and not settings.get("leagues"):
             self.associations.clear()
+            self.available_competitions.clear()
             self.snapshot = {}
             self.protected.clear()
             self.expiry.clear()
@@ -334,6 +336,9 @@ class Engine:
         self.associations = {
             k: v for k, v in self.associations.items() if k in team_keys
         }
+        self.available_competitions = {
+            k: v for k, v in self.available_competitions.items() if k in team_keys
+        }
         results = await asyncio.gather(
             *(
                 discover(self.client, t, catalog, self._schedule_ttl(t["id"]))
@@ -349,11 +354,26 @@ class Engine:
             elif isinstance(result, BaseException):
                 raise result
             else:
-                self.associations[key] = reconcile_schedule(
+                found, items = reconcile_schedule(
                     self.associations.get(key, ({}, {})), result
                 )
+                # Keep only the names for the options flow. A new qualification
+                # must be selectable even if we never poll that competition.
+                self.available_competitions[key] = {
+                    slug: info.get("name") or slug for slug, info in found.items()
+                }
+                self.associations[key] = found, items
             if key in self.associations:
-                leagues.update(self.associations[key][0])
+                found, items = self.associations[key]
+                if allowed := team.get("selected_competitions"):
+                    # Restrict each team before sharing calendars. A fixture
+                    # without verified membership cannot pass a manual filter.
+                    found = {s: found[s] for s in allowed if s in found}
+                    items = {
+                        k: m for k, m in items.items() if m["league_slug"] in found
+                    }
+                    self.associations[key] = found, items
+                leagues.update(found)
         calendars = await asyncio.gather(
             *(self._calendar(s, meta, now) for s, meta in leagues.items()),
             return_exceptions=True,
@@ -509,6 +529,8 @@ class Engine:
                 "previous_matches": previous,
                 "upcoming_matches": upcoming[1:],
             }
+            if allowed := team.get("selected_competitions"):
+                output[key]["selected_competitions"] = list(allowed)
         output = {
             key: data
             for key, data in output.items()

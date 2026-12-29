@@ -96,6 +96,44 @@ export function normalizeHubConfig(config = {}) {
 }
 
 
+// Filter the dashboard only. Keep the saved modules (and their editor settings)
+// so switching back to automatic mode restores the original card.
+export function visibleModules(modules, states, defaultTeam, resolve = m => m.entity) {
+  if (!states) return modules;
+  const teams = new Map();
+  const groups = new Map();
+  let filtered = false;
+  for (const mod of modules) {
+    if (mod.type !== 'team') continue;
+    const attrs = states[resolve(mod)]?.attributes;
+    if (attrs?.hub_domain !== 'soccer_live_hub' || attrs.sensor_type !== 'team_matches_mixed') continue;
+    teams.set(mod, attrs);
+    if (attrs.selected_competitions?.length) filtered = true;
+    const name = mod.team || defaultTeam;
+    if (!name) continue;
+    // A group containing different teams has no single owner for its table.
+    groups.set(name, groups.has(name) && groups.get(name) !== attrs ? null : attrs);
+  }
+  if (!filtered) return modules;
+  return modules.filter(mod => {
+    const team = mod.type === 'standings' ? groups.get(mod.team || defaultTeam) : teams.get(mod);
+    if (!team?.selected_competitions?.length) return true;
+    const source = states[mod.entity]?.attributes;
+    if (source?.config_entry_id && source.config_entry_id !== team.config_entry_id) return true;
+    let slug = mod.league_slug || source?.league_slug;
+    if (!slug && !source && mod.type === 'standings' && mod.category) {
+      // Older editors saved only the category for some tables. When the
+      // sensor disappears, use an unambiguous linked Matches module.
+      const paired = new Set();
+      for (const [games, owner] of teams) {
+        if (owner === team && games.category === mod.category && games.league_slug) paired.add(games.league_slug);
+      }
+      if (paired.size === 1) [slug] = paired;
+    }
+    return !slug || team.selected_competitions.includes(slug);
+  });
+}
+
 // Suggest a ready-to-use card once. Never regenerate saved user selections.
 export function suggestedModules(states = {}) {
   const sensors = Object.entries(states).filter(([, state]) => state.attributes?.hub_domain === 'soccer_live_hub');

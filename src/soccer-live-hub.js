@@ -29,7 +29,7 @@ import './cards/Team/soccer-live-team.js';
 import './cards/Standings/soccer-live-standings.js';
 import {competitionView} from './cards/shared-competition-view.js';
 import {competitionSchedule} from './cards/shared-standing.js';
-import {normalizeCardType, normalizeHubConfig, suggestedModules} from './cards/shared-modules.js';
+import {normalizeCardType, normalizeHubConfig, suggestedModules, visibleModules} from './cards/shared-modules.js';
 import './cards/Bracket/soccer-live-bracket.js';
 
 // ─── Card type registry (All Modules) ─────────────────────────────────────────
@@ -419,6 +419,7 @@ class SoccerLiveCardEditor extends LitElement {
     const selectedMod = modules[selectedIdx] || null;
     const selectedMeta = selectedMod ? CARD_REGISTRY.find(c => c.value === selectedMod.type) : null;
     const availableTeams = discoverSoccerTeams(this.hass);
+    const visible = new Set(visibleModules(modules, this.hass?.states, this._config.team));
 
     return html`
       <div class="editor-box card-box">
@@ -490,7 +491,8 @@ class SoccerLiveCardEditor extends LitElement {
             const rawTitle = mod.title || '';
             const titleStr = rawTitle || this._getCardLabel(modMeta) || mod.type;
             const teamName = mod.team || this._config?.team || '';
-            const catName = getModuleCategory(mod, this.hass, this._config);
+            const catName = visible.has(mod) ? getModuleCategory(mod, this.hass, this._config) :
+              [mod.category || mod.league_slug, this._t('editor.competition_disabled')].filter(Boolean).join(' · ');
             const tagParts = [teamName, catName && catName !== 'Geral' ? catName : ''].filter(Boolean);
             const tagStr = tagParts.join(' · ');
 
@@ -916,14 +918,26 @@ class SoccerLiveCard extends HTMLElement {
 
   set hass(hass) {
     const previous = this._hass;
+    const previousModules = this._visibleModules;
+    this._visibleModules = null;
     this._hass = hass;
     this._teamModels.clear();
     if (!this._config || this._pendingRender) return;
+    const modules = this._getModules();
+    if (previousModules && previousModules !== modules &&
+        (previousModules.length !== modules.length || modules.some((m,i) => m !== previousModules[i]))) {
+      if (this._calendarModule && !modules.includes(this._calendarModule)) this._closeCalendar();
+      for (const mod of previousModules) {
+        if (!modules.includes(mod)) this._childElements.delete(mod.id);
+      }
+      this._lastTabBarSig = null;
+      this._renderCard();
+      return;
+    }
     const wrapper = this.querySelector('.soccer-live-hub-wrapper');
     if (wrapper) {
       this._updateHeader(wrapper);
     }
-    const modules = this._getModules();
     for (const mod of modules) {
       const child = this._childElements.get(mod.id);
       // Inactive tabs receive the latest state when mounted again.
@@ -972,7 +986,9 @@ class SoccerLiveCard extends HTMLElement {
   }
 
   _getModules() {
-    return this._config?.modules || [];
+    return this._visibleModules ??= visibleModules(
+      this._config?.modules || [], this._hass?.states, this._config?.team, m => this._resolveModuleEntity(m)
+    );
   }
 
   _getGroupedModules(moduleList) {
@@ -1072,6 +1088,7 @@ class SoccerLiveCard extends HTMLElement {
 
     this._closeCalendar();
     this._config = cleanConfig;
+    this._visibleModules = null;
     this._teamModels.clear();
     this._logoSensors.clear();
     const configuredIds = new Set(this._getModules().map(mod => mod.id));
@@ -1623,7 +1640,7 @@ class SoccerLiveCard extends HTMLElement {
       background: rgba(0, 0, 0, 0.01);
     `;
     const lang = resolveLang(this._hass, this._config);
-    el.textContent = t('ui.open_editor_to_configure', lang);
+    el.textContent = t(this._config.modules?.length ? 'ui.competitions_hidden' : 'ui.open_editor_to_configure', lang);
     return el;
   }
 

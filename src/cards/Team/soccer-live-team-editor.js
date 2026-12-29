@@ -125,7 +125,10 @@ class SoccerLiveTeamCardEditor extends LitElement {
     if (!this._config || !this.hass) return html``;
     const currentEntity = this._config.entity || '';
     const entityInList = currentEntity && this.entities.includes(currentEntity);
-    const competitions = this.hass.states?.[currentEntity]?.attributes?.competitions || [];
+    const attrs = this.hass.states?.[currentEntity]?.attributes;
+    const competitions = attrs?.competitions || [];
+    const slug = this._config.league_slug;
+    const disabled = slug && attrs?.selected_competitions?.length && !attrs.selected_competitions.includes(slug);
     const lang = resolveLang(this.hass, this._config);
     return html`
       <div class="card-config">
@@ -140,8 +143,9 @@ class SoccerLiveTeamCardEditor extends LitElement {
           </select>
         </div>
 
-        ${competitions.length ? html`<label class="field-label">${this._t('editor.module_category')}
+        ${competitions.length || disabled ? html`<label class="field-label">${this._t('editor.module_category')}
           <select data-config-value="league_slug" @change=${this._selectChanged}>
+            ${disabled ? html`<option value=${slug} disabled selected>${this._config.category || slug} · ${this._t('editor.competition_disabled')}</option>` : ''}
             <option value="" .selected=${!this._config.league_slug}>${this._t('hub.all_competitions')}</option>
             ${competitions.map(c => html`<option value=${c.slug} .selected=${c.slug === this._config.league_slug}>${displayCompetitionName(c.name, lang)}</option>`)}
           </select></label>` : ''}

@@ -273,6 +273,8 @@ const TRANSLATIONS = {
     // Generic UI strings
     'ui.loading': 'Loading...',
     'ui.open_editor_to_configure': 'Soccer Live Hub — open the editor to configure this card.',
+    'ui.competitions_hidden': 'The competitions on this card are turned off. Enable them in the Soccer Live Hub integration settings.',
+    'editor.competition_disabled': 'Disabled in the integration',
     'ui.sensor_unavailable': 'Sensor unavailable',
     'ui.loading_timeout': 'Loading timeout',
     'ui.entity_not_responding': 'Entity not responding',
@@ -604,6 +606,8 @@ const TRANSLATIONS = {
 
     'ui.loading': 'A carregar...',
     'ui.open_editor_to_configure': 'Soccer Live Hub — abra o editor para configurar este cartão.',
+    'ui.competitions_hidden': 'As competições deste cartão estão desativadas. Ative-as nas definições da integração Soccer Live Hub.',
+    'editor.competition_disabled': 'Desativada na integração',
     'ui.sensor_unavailable': 'Sensor indisponível',
     'ui.loading_timeout': 'Tempo de carregamento esgotado',
     'ui.entity_not_responding': 'Entidade não responde',

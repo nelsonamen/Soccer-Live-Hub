@@ -145,6 +145,118 @@ def test_shared_table_discovery_removal_and_offline():
     asyncio.run(scenario())
 
 
+def test_team_choice_limits_polling_without_stopping_discovery():
+    class NationalTeam(Sample):
+        qualified = False
+
+        def __init__(self):
+            super().__init__()
+            self.boards = []
+
+        @staticmethod
+        def game(slug):
+            key = {"uefa.nations": "301", "fifa.world": "302", "uefa.euro": "303"}[slug]
+            event = fixture(key, slug, "in" if slug == "fifa.world" else "pre")
+            event["competitions"][0]["competitors"][0]["team"] = {
+                "id": "482",
+                "displayName": "Portugal",
+            }
+            return event
+
+        async def schedule(self, team_id, future, ttl):
+            slugs = ["uefa.nations", "fifa.world"]
+            if self.qualified:
+                slugs.append("uefa.euro")
+            return {"events": [self.game(s) for s in slugs] if future else []}
+
+        async def board(self, slug, date="", ttl=0):
+            self.boards.append(slug)
+            return {
+                "leagues": [{"slug": slug, "season": SEASON}],
+                "events": [self.game(slug)],
+            }
+
+    async def scenario():
+        client = NationalTeam()
+        engine = Engine(client)
+        portugal = {"id": "482", "name": "Portugal", "slug": "fifa.world"}
+        manual = {**portugal, "selected_competitions": ["uefa.nations"]}
+        now = datetime(2026, 12, 17, 20, 1, tzinfo=UTC)
+        for qualified in (False, True):
+            client.qualified = qualified
+            data, delay = await engine.refresh({"teams": [manual]}, now)
+            assert set(data) == {
+                "team:482",
+                "calendar:uefa.nations",
+                "table:uefa.nations",
+            }
+            assert (
+                "uefa.euro" in engine.available_competitions["team:482"]
+            ) == qualified
+            team = data["team:482"]
+            assert team["selected_competitions"] == ["uefa.nations"]
+            assert [c["slug"] for c in team["competitions"]] == ["uefa.nations"]
+            assert [m["event_id"] for m in team["matches"]] == ["301"]
+            assert not team["upcoming_matches"] and not team["previous_matches"]
+            assert delay > 25
+        assert set(client.boards) == {"uefa.nations"}
+        assert len(client.tables) == 1 and not client.summary_calls
+        restored, delay = await engine.refresh({"teams": [portugal]}, now)
+        assert delay == 25
+        assert "selected_competitions" not in restored["team:482"]
+        assert len(restored["team:482"]["competitions"]) == 3
+        assert client.summary_calls == [("fifa.world", "302")]
+        await engine.refresh({"leagues": ["uefa.nations"]})
+        assert not engine.available_competitions
+
+    asyncio.run(scenario())
+
+
+def test_team_filter_is_independent_of_shared_and_explicit_calendars():
+    async def scenario():
+        client = Sample()
+        engine = Engine(client)
+        porto = {**PORTO, "selected_competitions": [CUP]}
+        benfica = {**BENFICA, "selected_competitions": ["por.1"]}
+        data, _ = await engine.refresh({"teams": [porto, benfica]})
+        assert set(engine.available_competitions["team:437"]) == {"por.1", CUP}
+        assert [m["league_slug"] for m in data["team:437"]["matches"]] == [CUP]
+        assert not data["team:1929"]["previous_matches"]
+        assert "calendar:por.1" in data and "table:por.1" in data
+        data, _ = await engine.refresh({"teams": [porto], "leagues": ["por.1"]})
+        assert "table:por.1" in data and len(client.tables) == 1
+        assert [c["slug"] for c in data["team:437"]["competitions"]] == [CUP]
+        data, _ = await engine.refresh({"teams": [porto]})
+        assert set(data) == {"team:437", "calendar:" + CUP}
+        assert engine.can_remove("table:por.1")
+        client.offline = True
+        stale, _ = await engine.refresh({"teams": [porto]})
+        assert set(stale) == set(data) and stale["team:437"]["stale"]
+        assert "por.1" in engine.available_competitions["team:437"]
+
+    asyncio.run(scenario())
+
+
+def test_unresolved_matches_and_missing_selections_do_not_enable_other_leagues():
+    class Unresolved(Sample):
+        async def schedule(self, team_id, future, ttl):
+            return {"events": [fixture("999", "")] if not future else [fixture()]}
+
+    async def scenario():
+        engine = Engine(Unresolved())
+        manual = {**PORTO, "selected_competitions": [CUP]}
+        data, _ = await engine.refresh({"teams": [manual]})
+        assert set(data) == {"team:437"}
+        assert not data["team:437"]["matches"]
+        assert not data["team:437"]["previous_matches"]
+        assert data["team:437"]["selected_competitions"] == [CUP]
+        automatic, _ = await engine.refresh({"teams": [PORTO]})
+        assert "calendar:por.1" in automatic
+        assert automatic["team:437"]["previous_matches"][0]["event_id"] == "999"
+
+    asyncio.run(scenario())
+
+
 def test_live_details_shared():
     async def scenario():
         client = Sample()
@@ -783,12 +895,14 @@ def test_discovery_reuses_only_an_unchanged_pair_and_protects_results():
 
 def test_stop_domestic_search_for_each_resolved_date_and_retry_failed_lookups():
     class Missing(Sample):
-        games = [
-            fixture("101", ""),
-            {**fixture("102", ""), "date": "2026-12-18T19:00Z"},
-        ]
-        past = CachedFeed(events=games)
-        future = CachedFeed(events=[])
+        def __init__(self):
+            super().__init__()
+            self.games = [
+                fixture("101", ""),
+                {**fixture("102", ""), "date": "2026-12-18T19:00Z"},
+            ]
+            self.past = CachedFeed(events=self.games)
+            self.future = CachedFeed(events=[])
 
         async def schedule(self, team_id, future, ttl):
             return self.future if future else self.past

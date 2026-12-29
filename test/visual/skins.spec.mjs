@@ -16,6 +16,92 @@ async function open(page, params = {}) {
 
 const target = (page) => page.locator('#target');
 
+test('changing team competitions updates tabs and stacks without rewriting the dashboard', async ({page}) => {
+  const errors = await open(page, {mode:'hub', lang:'pt-PT'});
+  const result = await page.evaluate(() => {
+    const team = 'Portugal', entity = 'sensor.portugal';
+    const modules = [
+      {id:'world',type:'team',entity,team,category:'Mundial',league_slug:'fifa.world'},
+      {id:'group',type:'standings',entity:'sensor.world',team,category:'Mundial',league_slug:'fifa.world'},
+      {id:'nations',type:'team',entity,team,category:'Liga das Nações',league_slug:'uefa.nations'},
+    ];
+    const competitions = modules.filter(m => m.type === 'team').map(m => ({slug:m.league_slug,name:m.category}));
+    const state = selected => ({
+      ...window.__previewHass, language:'pt-PT', states:{
+        [entity]:{state:'empty', attributes:{
+          team_name:team, team_id:'482', hub_domain:'soccer_live_hub', config_entry_id:'example',
+          sensor_type:'team_matches_mixed', selected_competitions:selected,
+          competitions:competitions.filter(c => !selected || selected.includes(c.slug)),
+          matches:[],previous_matches:[],upcoming_matches:[],
+        }},
+        'sensor.world':{state:'ready',attributes:{...window.__previewHass.states['sensor.preview_standings'].attributes,
+          hub_domain:'soccer_live_hub',config_entry_id:'example',league_slug:'fifa.world',sensor_type:'standings'}},
+      },
+    });
+    const mount = (layout, list) => {
+      const card = document.createElement('soccer-live-hub');
+      card.setConfig({layout, modules:list, language:'pt'});
+      card.hass = state();
+      document.body.replaceChildren(card);
+      return card;
+    };
+    const tabs = mount('tabs',modules);
+    tabs.hass = state(['uefa.nations']);
+    const text = tabs._tabBar.textContent;
+    const active = tabs._activeModuleId;
+    const previous = tabs._contentContainer.firstElementChild;
+    tabs.hass = state(['uefa.nations']);
+    const stable = previous === tabs._contentContainer.firstElementChild;
+    tabs.hass = state();
+    const restored = tabs._tabBar.textContent;
+    const stack = mount('stack',modules);
+    const sizes = [stack.querySelectorAll('[data-hub-module]').length];
+    for (const selection of [['uefa.nations'],undefined]) {
+      stack.hass = state(selection);
+      sizes.push(stack.querySelectorAll('[data-hub-module]').length);
+    }
+    const single = mount('tabs',modules.slice(0,1));
+    single.hass = state(['uefa.nations']);
+    const message = single.textContent;
+    single.hass = state();
+    return {text,active,stable,restored,sizes,message,final:single._activeModuleId,saved:tabs._config.modules.length};
+  });
+  expect(result.text).toContain('Liga das Nações');
+  expect(result.text).not.toContain('Mundial');
+  expect(result.active).toBe('nations');
+  expect(result.stable).toBe(true);
+  expect(result.restored).toContain('Mundial');
+  expect(result.sizes).toEqual([3,1,3]);
+  expect(result.message).toContain('desativadas');
+  expect(result.final).toBe('world');
+  expect(result.saved).toBe(3);
+  expect(errors).toEqual([]);
+});
+
+test('editor distinguishes a disabled saved competition from the all-competitions option', async ({page}) => {
+  const errors = await open(page, {mode:'editor',lang:'pt-PT'});
+  await page.evaluate(() => {
+    const editor = document.querySelector('soccer-live-hub-editor');
+    editor.hass = {...window.__previewHass, states:{
+      'sensor.portugal':{state:'empty', attributes:{
+        hub_domain:'soccer_live_hub',sensor_type:'team_matches_mixed',team_name:'Portugal',
+        selected_competitions:['uefa.nations'],competitions:[{slug:'uefa.nations',name:'UEFA Nations League'}],
+      }},
+    }};
+    editor.setConfig({language:'pt',modules:[
+      {id:'m1',type:'team',entity:'sensor.portugal',team:'Portugal',category:'Mundial',league_slug:'fifa.world'},
+    ]});
+    editor.addEventListener('config-changed', e => { window.savedModule = e.detail.config.modules[0]; });
+  });
+  const choice = page.locator('select[data-config-value=league_slug]');
+  await expect(choice).toHaveValue('fifa.world');
+  await expect(choice.locator('option:disabled')).toContainText('Desativada na integração');
+  await expect(choice.locator('option:enabled')).toHaveText(['Todas as competições','Liga das Nações']);
+  await choice.selectOption('');
+  expect(await page.evaluate(() => window.savedModule.all_competitions)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('editor keeps the selected module, scroll and colours when HA recreates the preview', async ({page}) => {
   const errors = await open(page, {mode: 'editor', lang: 'pt-PT'});
   const results = await page.evaluate(async () => {

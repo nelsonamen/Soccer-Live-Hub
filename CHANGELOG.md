@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.0
+
+- Choose competitions for each team under **Configure → Manage competitions by team**. Automatic discovery remains the default. Manual mode keeps new competitions unchecked and remembers selections across seasons.
+- Share calendars and tables across teams and independently followed competitions. Skip unused calendars, standings and live updates.
+- Hide disabled competition modules in tabbed and stacked cards. Restore them when re-enabled without changing the saved dashboard.
+
+Existing teams stay in automatic mode after the update. Before deselecting a competition, check any automations that use its calendar or table. Follow it separately to keep those sensors available.
+
 ## v4.2.4
 
 - Fix the white calendar header in dark mode when Matches is visible and Standings supplies the fixtures.

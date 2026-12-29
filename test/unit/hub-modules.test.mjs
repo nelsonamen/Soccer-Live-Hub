@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchCount, normalizeHubConfig, suggestedModules } from '../../src/cards/shared-modules.js';
+import { matchCount, normalizeHubConfig, suggestedModules, visibleModules } from '../../src/cards/shared-modules.js';
 import { matchWindow, standingFixtures } from '../../src/cards/shared-standing.js';
 import { competitionView } from '../../src/cards/shared-competition-view.js';
 
@@ -129,6 +129,44 @@ test('new dashboards pair a tracked team with its own calendar or table in the s
     ['team','sensor.club','por.1'], ['standings','sensor.table','por.1'],
     ['team','sensor.club','uefa.champions'], ['standings','sensor.cup','uefa.champions'],
   ]);
+});
+
+test('a team filter hides paired modules, preserves shared tables and restores saved settings', () => {
+  const states = {
+    'sensor.porto':state({...mixed,selected_competitions:['uefa.champions']}),
+    'sensor.benfica':state({...mixed,team_name:'Benfica',team_id:'1929'}),
+    'sensor.shared':state({...league,sensor_type:'standings'}),
+    'sensor.other':state({...league,sensor_type:'standings',config_entry_id:'other'}),
+  };
+  const modules = [
+    {...base,id:'liga',type:'team',league_slug:'por.1'},
+    {...base,id:'table',type:'standings',entity:'sensor.shared'},
+    {...base,id:'removed',type:'standings',entity:'sensor.unknown',league_slug:'por.1'},
+    {...base,id:'legacy',type:'standings',entity:'sensor.unknown'},
+    {...base,id:'all',type:'team',all_competitions:true},
+    {...base,id:'champions',type:'team',category:'Champions',league_slug:'uefa.champions'},
+    {team:'Benfica',id:'club',type:'team',entity:'sensor.benfica',league_slug:'por.1'},
+    {team:'Benfica',id:'league',type:'standings',entity:'sensor.shared'},
+    {id:'independent',type:'standings',entity:'sensor.shared'},
+    {...base,id:'other',type:'standings',entity:'sensor.other'},
+  ];
+  const original = structuredClone(modules);
+  assert.deepEqual(visibleModules(modules,states).map(m => m.id),
+    ['all','champions','club','league','independent','other']);
+  assert.deepEqual(modules,original);
+  states['sensor.porto'] = state(mixed);
+  assert.equal(visibleModules(modules,states),modules);
+});
+
+test('suggestions use the active competitions even when the initial league is excluded', () => {
+  const states = {
+    'sensor.porto':state({...mixed,selected_competitions:['uefa.champions'],competitions:[mixed.competitions[1]]}),
+    'sensor.origin':state({...league,sensor_type:'standings'}),
+    'sensor.champions':state({league_slug:'uefa.champions',sensor_type:'standings'}),
+  };
+  assert.deepEqual(suggestedModules(states).map(m => m.entity),['sensor.porto','sensor.champions']);
+  const modules = [{type:'team',league_slug:'por.1'},{type:'standings',entity:'sensor.origin'}];
+  assert.deepEqual(visibleModules(modules,states,'FC Porto',()=>'sensor.porto'),[]);
 });
 
 test('retired table limits, compact options and totals are ignored on old dashboards', () => {
