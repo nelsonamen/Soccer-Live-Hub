@@ -21,6 +21,10 @@ function tableFor(states, attrs, config) {
   return attrs;
 }
 
+// HA replaces attributes when a sensor changes. Keep only the latest derived
+// view per primary snapshot, without holding the HA state registry in memory.
+const views = new WeakMap();
+
 // A plain league schedule can carry a season title on every event.
 // Use only known knockout phases or explicit bracket data.
 export function competitionView(states, config) {
@@ -29,21 +33,37 @@ export function competitionView(states, config) {
   const table = tableFor(states, attrs, config);
   const calendar = standingsSource(states, attrs, config.matches_entity);
   const source = sameEdition(table, calendar) ? calendar : attrs;
+  const additional = states[config.rounds_entity]?.attributes;
+  const inputs = [table, source, additional, config.season, config.filter_competition,
+    table.standings_groups, source.matches, source.previous_matches, source.upcoming_matches];
+  const last = views.get(attrs);
+  if (last && inputs.every((value,i) => value === last.inputs[i])) return last.view;
   const matches = scopedStandingsMatches(table, source, source.matches?.length ? source.matches
     : [...(source.previous_matches || []), ...(source.upcoming_matches || [])]);
   const groups = (table.standings_groups || []).filter(g => g.standings?.length);
+  const rounds = knockoutRounds(matches, attrs, table, source, additional, config);
+  const view = {attrs, table, source, groups, matches, rounds};
+  views.set(attrs, {inputs, view});
+  return view;
+}
+
+function knockoutRounds(matches, attrs, table, source, additional, config) {
+  const phases = new Map();
   const knockout = matches.filter(m => {
-    const info = resolveRoundInfo(m.season_info || m.round || m.stage || m.stage_name || m.round_name || '');
-    return info.key && info.track !== 'group' && !info.isGeneric;
+    const phase = m.season_info || m.round || m.stage || m.stage_name || m.round_name || '';
+    if (!phases.has(phase)) {
+      const info = resolveRoundInfo(phase);
+      phases.set(phase, info.key && info.track !== 'group' && !info.isGeneric);
+    }
+    return phases.get(phase);
   });
-  const additional = states[config.rounds_entity]?.attributes;
   const explicit = [additional,attrs, source].filter(a => a && sameEdition(a,table)).find(a => a.rounds || a.bracket || a.cup_rounds || a.knockout_rounds);
+  if (!explicit && !knockout.length) return [];
   const seasonContext = extractSeasonContext(explicit || source, {season:config.season, filterCompetition:config.filter_competition});
   // extractRawBracketRounds combines all legacy schedule fields. Only pass the
   // vetted pool, otherwise a regular-season title can turn into a fake round.
   const input = {...(explicit || source),matches:knockout,previous_matches:[],upcoming_matches:[]};
   const raw = extractRawBracketRounds(input, [], {seasonContext});
-  const rounds = sortBracketRounds(raw, {matches:knockout, seasonContext, competition:attrs.league_name})
+  return sortBracketRounds(raw, {matches:knockout, seasonContext, competition:attrs.league_name})
     .filter(r => r.ties?.length);
-  return {attrs, table, source, groups, matches, rounds};
 }

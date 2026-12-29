@@ -1,5 +1,5 @@
 import {css, html} from 'lit';
-import {formatDateOnly, parseMatchDate, t} from '../i18n.js';
+import {dateFormatter, formatDateOnly, parseMatchDate, t} from '../i18n.js';
 import {localizeTeamName} from './shared-localization.js';
 import {resolveMatchOutcome, isTeamResultForSide} from './shared-match-result.js';
 import {scoreText, shootoutText} from './shared-score.js';
@@ -11,9 +11,7 @@ export function formBadge(result, lang) {
 // One representation for the dashboard and the nested standings sheet.
 export function fixtureList(title, matches, team, lang, open, timeZone) {
   if (!matches.length) return '';
-  const clock = new Intl.DateTimeFormat(lang === 'pt' ? 'pt-PT' : 'en-GB', {
-    hour:'2-digit', minute:'2-digit', hourCycle:'h23', timeZone,
-  });
+  const clock = dateFormatter('clock',lang,timeZone);
   return html`<div class="fixture-list">
     <h4>${title}</h4>
     <div class="fixture-rows">${matches.map(m => {

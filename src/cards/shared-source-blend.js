@@ -94,7 +94,8 @@ function latestEventMinute(match) {
 }
 
 function normalizeLiveClock(match) {
-  if (!match || liveProgress(match) < 100 || liveProgress(match) >= 1000) return match;
+  const progress = liveProgress(match);
+  if (progress < 100 || progress >= 1000) return match;
   const clock = clockProgress(match.clock);
   const eventMinute = latestEventMinute(match);
   if (clock < 0 || eventMinute <= clock) return match;

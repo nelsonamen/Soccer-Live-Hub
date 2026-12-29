@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime
+from sys import intern
 
 
 def logo(team):
@@ -110,7 +111,9 @@ def match(event, league):
                 side + "_aggregate": side_score(row, "aggregateScore"),
             }
         )
-    return {k: v for k, v in item.items() if v is not None}
+    # Share the fixed home_* and away_* field names across an entire season.
+    # Only keys constructed above are interned, never ESPN values.
+    return {intern(k): v for k, v in item.items() if v is not None}
 
 
 def standings(data):

@@ -4,7 +4,7 @@ import asyncio
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from .api import TABLE, Unavailable, valid_rows
+from .api import TABLE, Unavailable, parsed_feed, valid_rows
 from .discovery import discover
 from .parsers import details, logo, match, standings
 
@@ -12,10 +12,14 @@ from .parsers import details, logo, match, standings
 def interval(matches, now):
     delay = 10800
     for item in matches:
+        if item["state"] not in ("in", "pre"):
+            continue
         start = datetime.fromisoformat(item["date_iso"])
         seconds = (start - now).total_seconds()
         if item["state"] == "in" and seconds > -21600:
-            delay = min(delay, 60 if "HALF" in str(item.get("status")) else 25)
+            if "HALF" not in str(item.get("status")):
+                return 25
+            delay = 60
         elif item["state"] == "pre" and seconds > -14400:
             delay = min(
                 delay,
@@ -205,7 +209,7 @@ async def competition(
             0 if finished or previous.get("table_error") else table_ttl,
             validate=valid_table,
         )
-        groups = standings(data)
+        groups = parsed_feed(data, standings)
         table_season = data.get("season") or {}
         if (
             groups
@@ -428,7 +432,9 @@ class Engine:
                 for x in participants:
                     old = mixed.get(x["event_id"], {})
                     if old.get("state") == "post":
-                        if x["state"] == "post":
+                        # The team result wins every overlapping field. Share
+                        # it unless the calendar actually contributes new keys.
+                        if x["state"] == "post" and not x.keys() <= old.keys():
                             mixed[x["event_id"]] = {**x, **old}
                         continue
                     if old.get("state") == "in" and x["state"] == "pre":

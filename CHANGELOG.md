@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.2.2
+
+- Keep the calendar responsive by skipping redraws for unrelated Home Assistant updates. Live scores, filters, language changes and date boundaries still refresh the view.
+- Reuse standings and fixture data when opening team profiles. Update the countdown without redrawing the entire Matches module.
+- Reuse validated ESPN schedules and standings, and stop searching domestic competitions once the games for a date are identified. Live polling intervals, sensor attributes and season history are unchanged.
+- Reduce the card and HACS download sizes by removing unused styles, controls and translations. Existing dashboards need no configuration changes.
+- Add regression tests and reproducible [offline performance measurements](https://github.com/nelsonamen/Soccer-Live-Hub/blob/v4.2.2/docs/performance.md).
+
 ## v4.2.1
 
 - Fix calendar filters so the selected view refreshes immediately by mouse, touch or keyboard. Display match counts in separate rounded badges.

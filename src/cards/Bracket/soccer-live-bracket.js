@@ -1,5 +1,5 @@
 import { LitElement, html, css, nothing } from "lit";
-import { t, resolveLang, parseMatchDate } from "../../i18n.js";
+import { dateFormatter, t, resolveLang, parseMatchDate } from "../../i18n.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { soccerCardShellStyles } from "../card-shell.js";
 import { scoreText } from '../shared-score.js';
@@ -61,11 +61,19 @@ class SoccerLiveRounds extends LitElement {
     return showYear ? `${d.getDate()} ${month} ${d.getFullYear()}` : `${d.getDate()} ${month}`;
   }
 
-  _dateKey(value) {
-    const date = parseMatchDate(value);
-    if (!date) return '';
-    const tz = this.hass?.config?.time_zone;
-    return date.toLocaleDateString('en-CA', tz ? { timeZone: tz } : {});
+  shouldUpdate(changes) {
+    if (!this.schedule || !this._range || changes.has('config') || changes.has('schedule') ||
+        changes.has('_schedFilter') || !changes.size) return true;
+    const old = changes.get('view');
+    if (changes.has('view') && (old?.source !== this.view?.source || old?.matches !== this.view?.matches)) return true;
+    const hass = changes.get('hass');
+    if (hass && (hass.config !== this.hass.config || hass.themes !== this.hass.themes ||
+        hass.locale !== this.hass.locale || hass.language !== this.hass.language)) return true;
+    // Unrelated HA updates can still cross midnight or a visibility boundary.
+    const now = Date.now();
+    const {start, end, today, days, lang, zone} = this._range;
+    return now < start || now >= end || days.format(now) !== today ||
+      lang !== this._lang() || zone !== this.hass?.config?.time_zone;
   }
 
   _matchDate(match) {
@@ -113,10 +121,7 @@ class SoccerLiveRounds extends LitElement {
     const date = parseMatchDate(iso);
     if (!date) return '';
     const tz = this.hass?.config?.time_zone;
-    return date.toLocaleTimeString(this._lang() === 'pt' ? 'pt-PT' : 'en-GB', {
-      hour: '2-digit', minute: '2-digit', hourCycle:'h23',
-      ...(tz ? { timeZone: tz } : {}),
-    });
+    return dateFormatter('clock', this._lang(), tz || undefined).format(date);
   }
 
   _renderSchedule(matches) {
@@ -124,35 +129,39 @@ class SoccerLiveRounds extends LitElement {
       return html`<div class="sched-empty">${this._t('generic.no_match')}</div>`;
     }
     const now = Date.now();
-    const maxFuture = now + 210 * 24 * 3600 * 1000;
-    const minPreTs = now - 12 * 3600 * 1000;
-    const tz = this.hass?.config?.time_zone;
-
-    // Base filter: hide ESPN placeholder dates (post=must be past, pre=within 210 days)
-    const relevant = matches.filter(m => {
-      const d = matchTimestamp(m);
-      if (d === null) return drawSlot(m.home_team) !== null || drawSlot(m.away_team) !== null;
+    const future = 210 * 86400000;
+    const grace = 12 * 3600000;
+    const days = dateFormatter('dayKey', null, this.hass?.config?.time_zone || undefined);
+    const today = days.format(now);
+    let end = Infinity;
+    const rows = matches.map(match => ({match, time:matchTimestamp(match)}));
+    const relevant = rows.filter(({match:m, time}) => {
+      if (time === null) return drawSlot(m.home_team) !== null || drawSlot(m.away_team) !== null;
       if (m.state === 'in') return true;
-      if (m.state === 'post') return d <= now;
-      return d >= minPreTs && d <= maxFuture;
+      if (m.state === 'post') {
+        if (time > now) end = Math.min(end, time);
+        return time <= now;
+      }
+      if (time > now + future) end = Math.min(end, time - future);
+      else if (time >= now - grace) end = Math.min(end, time + grace + 1);
+      return time >= now - grace && time <= now + future;
     });
-    const base = [...(relevant.length ? relevant : matches)]
-      .sort((a, b) => {
-        const aTime = matchTimestamp(a);
-        const bTime = matchTimestamp(b);
-        if (aTime === null && bTime === null) return 0;
-        if (aTime === null) return 1;
-        if (bTime === null) return -1;
-        return aTime - bTime;
-      });
-
-    // Precompute chip counts
-    const todayKey = new Date().toLocaleDateString('en-CA', tz ? { timeZone: tz } : {});
-    const liveCount = base.filter(m => m.state === 'in').length;
-    const todayCount = base.filter(m => this._dateKey(this._matchDate(m)) === todayKey).length;
-    const myTeamCount = this._myTeam
-      ? base.filter(m => this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team)).length
-      : 0;
+    this._range = {start:now, end, today, days, lang:this._lang(), zone:this.hass?.config?.time_zone};
+    const base = (relevant.length ? relevant : rows)
+      .sort((a,b) => (a.time ?? Infinity) - (b.time ?? Infinity));
+    const mine = new Set();
+    let liveCount = 0, todayCount = 0, myTeamCount = 0;
+    for (const row of base) {
+      const m = row.match;
+      const date = parseMatchDate(this._matchDate(m));
+      row.day = date ? days.format(date) : '';
+      if (m.state === 'in') liveCount++;
+      if (row.day === today) todayCount++;
+      if (this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team)) {
+        mine.add(m);
+        myTeamCount++;
+      }
+    }
 
     // Resolve auto filter
     let effectiveFilter = this._schedFilter ?? 'auto';
@@ -161,20 +170,12 @@ class SoccerLiveRounds extends LitElement {
       effectiveFilter = liveCount > 0 ? 'live' : todayCount > 0 ? 'today' : 'all';
     }
 
-    // Apply filter
-    const displayed = effectiveFilter === 'live'
-      ? base.filter(m => m.state === 'in')
-      : effectiveFilter === 'my-team'
-        ? base.filter(m => this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team))
-        : effectiveFilter === 'today'
-          ? base.filter(m => this._dateKey(this._matchDate(m)) === todayKey)
-          : base;
-
     const byDate = {};
-    for (const m of displayed) {
-      const key = this._dateKey(this._matchDate(m));
-      if (!byDate[key]) byDate[key] = [];
-      byDate[key].push(m);
+    for (const {day, match} of base) {
+      if (effectiveFilter === 'live' && match.state !== 'in' ||
+          effectiveFilter === 'today' && day !== today ||
+          effectiveFilter === 'my-team' && !mine.has(match)) continue;
+      (byDate[day] ??= []).push(match);
     }
 
     return html`
@@ -194,14 +195,13 @@ class SoccerLiveRounds extends LitElement {
             </span>
           `)}
         </div>
-        ${!displayed.length ? html`<div class="sched-empty">${this._t('generic.no_match')}</div>` : ''}
         ${Object.entries(byDate).map(([key, ms]) => {
           const logo = m => m.league_logo || (m.league_slug === this._matchSource?.league_slug ? this._matchSource?.league_logo : null);
           const dayLogo = logo(ms[0]) && ms.every(m => logo(m) === logo(ms[0])) ? logo(ms[0]) : null;
           return html`
           <div class="sched-day" data-date=${key}>
             <div class="sched-day-label">
-              ${dayLogo ? html`<img class="sched-comp-logo" src="${dayLogo}" alt="" @error=${e => e.target.style.display='none'}>` : ''}
+              ${dayLogo ? html`<img loading="lazy" decoding="async" class="sched-comp-logo" src="${dayLogo}" alt="" @error=${e => e.target.hidden=true} @load=${e => e.target.hidden=false}>` : ''}
               ${(ms[0].season_info && ms[0].season_info !== 'N/A') ? (() => { const r = this._formatSeasonInfo(ms[0].season_info); return r ? html`<span class="sched-round-chip">${r}</span>` : ''; })() : ''}
               <span>${this._formatDate(this._matchDate(ms[0])) || this._t('bracket.tbd')}</span>
             </div>
@@ -215,7 +215,7 @@ class SoccerLiveRounds extends LitElement {
                 const isDone = confirmed && outcome.completed;
                 const homeName = homeSlot === null ? this._teamLabel(m.home_team) : this._slotLabel(homeSlot);
                 const awayName = awaySlot === null ? this._teamLabel(m.away_team) : this._slotLabel(awaySlot);
-                const matchMyTeam = this._matchesMyTeam(m.home_team) || this._matchesMyTeam(m.away_team);
+                const matchMyTeam = mine.has(m);
                 const penSuffix = outcome.penHome !== null && outcome.penAway !== null
                   ? ` (${outcome.penHome}-${outcome.penAway} ${this._t('status.pen_short')})`
                   : outcome.statusCode === 'PEN'
@@ -313,7 +313,7 @@ class SoccerLiveRounds extends LitElement {
       <div class="tie-row ${isWinner ? 'winner' : ''} ${isLoser ? 'loser' : ''}">
         <div class="team-brand">
           ${hasLogo
-            ? html`<img src="${team.logo}" alt="${fullTitle}" @error=${e => { e.target.style.visibility = 'hidden'; }} />`
+            ? html`<img loading="lazy" decoding="async" src="${team.logo}" alt="${fullTitle}" @error=${e => e.target.style.visibility='hidden'} @load=${e => e.target.style.visibility=''} />`
             : alignLogos ? html`<span class="tlogo-ph" aria-hidden="true"></span>` : ''}
           <span class="tname" data-slot=${team.drawLabel != null ? '' : nothing} title="${fullTitle}">${displayName}</span>
         </div>
@@ -453,7 +453,7 @@ class SoccerLiveRounds extends LitElement {
         margin-bottom: 4px;
         padding-bottom: 2px;
       }
-      .tie-head-phase, .tie-head-date {
+      .tie-head-phase {
         font-size: 10px;
         font-weight: 600;
         color: var(--cl-text-2);
@@ -600,32 +600,16 @@ class SoccerLiveRounds extends LitElement {
       .my-result.won { color: var(--cl-green); background: rgba(16,185,129,0.12); }
       .my-result.lost { color: var(--cl-live); background: rgba(239,68,68,0.08); }
       .my-result.pending { color: var(--cl-text-2); background: rgba(127,127,127,0.14); }
-      .tie.tbd-placeholder { display: flex; align-items: center; justify-content: center; min-height: 62px; border-style: dashed; }
       .parallel-track-section {
         position: relative; z-index: 1;
         margin: 0 12px 14px;
         padding-top: 12px;
         border-top: 1px dashed var(--cl-divider);
       }
-      .parallel-track-header {
-        font-size: 10px; font-weight: 800; text-transform: uppercase;
-        letter-spacing: 0.1em; color: var(--cl-text-2);
-        margin-bottom: 8px;
-      }
-      .parallel-round-block { margin-bottom: 10px; }
-      .parallel-round-title {
-        font-size: 11px; font-weight: 700; color: var(--cl-accent);
-        margin-bottom: 6px;
-      }
       .parallel-division-label {
         font-size: 10px; font-weight: 700; text-transform: uppercase;
         letter-spacing: 0.06em; color: var(--cl-text-2);
         margin: 6px 0 4px;
-      }
-      .parallel-ties-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-        gap: 8px;
       }
       .live-badge {
         display: inline-flex; align-items: center; gap: 5px;

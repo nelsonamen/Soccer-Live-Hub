@@ -1,7 +1,6 @@
 import { LitElement, html } from 'lit';
 import { t, resolveLang } from '../../i18n.js';
 import { editorStyles, soccerEntityIds } from '../editor-helper.js';
-import { renderSkinControls } from '../skin-editor.js';
 import { standingsOptions } from '../shared-modules.js';
 import { formatGroupLabel } from '../shared-localization.js';
 
@@ -166,7 +165,6 @@ class SoccerLiveStandingsEditor extends LitElement {
             data-config-value="show_goals_for" @change=${this._switchChanged}></ha-switch>
         </div>
 
-        ${renderSkinControls(this, this._config, (k) => (this._t ? this._t(k) : k))}
       </div>
     `;
   }

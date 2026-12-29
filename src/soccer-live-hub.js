@@ -242,36 +242,6 @@ class SoccerLiveCardEditor extends LitElement {
     this._dispatch({ ...this._config, modules });
   }
 
-  _changeModuleType(index, newType) {
-    if (!newType) return;
-    const modules = [...(this._config.modules || [])];
-    const mod = modules[index];
-    if (!mod) return;
-    const oldType = mod.type;
-    const meta = CARD_REGISTRY.find(c => c.value === newType);
-    const newTitle = '';
-
-    const models = discoverSoccerModels(this.hass, { ...this._config, team: mod.team || this._config.team }) || {};
-    const defaultEntity = moduleEntity(newType, models) || mod.entity || '';
-
-    const oldMeta = CARD_REGISTRY.find(c => c.value === oldType);
-    const oldLabel = oldMeta ? this._getCardLabel(oldMeta) : oldType;
-    const shouldUpdateTitle = !mod.title || mod.title === oldLabel || mod.title === oldMeta?.label || mod.title === oldType;
-
-    modules[index] = {
-      id: mod.id,
-      type: newType,
-      title: shouldUpdateTitle ? newTitle : mod.title,
-      team: mod.team,
-      category: mod.category,
-      entity: defaultEntity,
-    };
-    this._subEditor = null;
-    this._subEditorType = null;
-    this._subEditorIndex = null;
-    this._dispatch({ ...this._config, modules });
-  }
-
   _selectModule(index) {
     this._selectedModuleIndex = index;
     const modules = this._config.modules || [];
@@ -946,8 +916,8 @@ class SoccerLiveCard extends HTMLElement {
   set hass(hass) {
     const previous = this._hass;
     this._hass = hass;
-    if (this._calendar?.open) this._drawCalendar();
     this._teamModels.clear();
+    if (this._calendar?.open) this._drawCalendar();
     if (!this._config || this._pendingRender) return;
     const wrapper = this.querySelector('.soccer-live-hub-wrapper');
     if (wrapper) {
@@ -965,23 +935,7 @@ class SoccerLiveCard extends HTMLElement {
             previous.language === hass.language && previous.config === hass.config &&
             [resolvedEntity, mod.broadcast_entity, mod.enrichment_entity, ...(mod.supplementary_entities || [])]
               .every(id => !id || previous.states?.[id] === hass.states?.[id])) continue;
-        const effectiveTeam = (mod.team && mod.team !== 'Geral') ? mod.team : ((this._config.team && this._config.team !== 'Geral') ? this._config.team : '');
-        const effectiveCategory = mod.category || this._getModuleCategory(mod);
-        const modConfig = {
-          ...mod,
-          team: effectiveTeam || mod.team,
-          team_name: effectiveTeam || mod.team_name,
-          my_team: effectiveTeam || mod.my_team,
-          highlight_team: mod.highlight_team || effectiveTeam,
-          category: effectiveCategory,
-          competition: effectiveCategory,
-          skin: this._config.skin,
-          appearance: this._config.appearance || 'ha',
-          palette: this._config.palette || 'blue',
-          language: this._config.language,
-          entity: resolvedEntity,
-          card_type: mod.type,
-        };
+        const modConfig = this._moduleConfig(mod, resolvedEntity);
         // HA may deliver the first state snapshot after setConfig, or rename a sensor.
         if (!mod.entity && child._hubEntity !== resolvedEntity) {
           if (resolvedEntity) {
@@ -1017,25 +971,17 @@ class SoccerLiveCard extends HTMLElement {
   }
 
   _getModules() {
-    if (Array.isArray(this._config?.modules)) {
-      return this._config.modules.filter(Boolean);
-    }
-    return [];
+    return this._config?.modules || [];
   }
 
   _getGroupedModules(moduleList) {
     const modules = Array.isArray(moduleList) ? moduleList : this._getModules();
     const groups = new Map();
-    if (!Array.isArray(modules)) {
-      groups.set('Geral', [{ id: 'mod_default', type: 'team', title: this._t('card.team'), entity: '' }]);
-      return groups;
-    }
     for (const mod of modules) {
       if (!mod) continue;
       const teamName = mod.team || this._config?.team || 'Geral';
       if (!groups.has(teamName)) groups.set(teamName, []);
-      const list = groups.get(teamName);
-      if (list) list.push(mod);
+      groups.get(teamName).push(mod);
     }
     if (groups.size === 0) {
       groups.set('Geral', [{ id: 'mod_default', type: 'team', title: this._t('card.team'), entity: '' }]);
@@ -1195,9 +1141,9 @@ class SoccerLiveCard extends HTMLElement {
     if (cached?.team_logo && cached.team_logo !== 'N/A' && matchesTeamSensor(cachedId, cached, teamName)) {
       return cached.team_logo;
     }
-    for (const [id, st] of Object.entries(states)) {
+    for (const id in states) {
       if (!id.startsWith('sensor.')) continue;
-      const attrs = st?.attributes || {};
+      const attrs = states[id]?.attributes || {};
       if (matchesTeamSensor(id, attrs, teamName)) {
         if (attrs.team_logo && attrs.team_logo !== 'N/A') {
           this._logoSensors.set(teamName, id);
@@ -1535,6 +1481,7 @@ class SoccerLiveCard extends HTMLElement {
         btn.style.overflowWrap = 'anywhere';
         btn.textContent = this._getModuleDisplayTitle(mod);
         btn.addEventListener('click', () => {
+          if (this._activeModuleId === mod.id) return;
           this._activeModuleId = mod.id;
           this._saveActiveState();
           this._renderCard();
@@ -1597,13 +1544,33 @@ class SoccerLiveCard extends HTMLElement {
     const mod = this._calendarModule;
     const view = this._schedule(mod);
     if (!view?.matches.length) return dialog.close();
-    const config = {...this._config,...mod,my_team:mod.my_team || mod.team || this._config.team};
+    const config = dialog._config ??= {...this._config,...mod,my_team:mod.my_team || mod.team || this._config.team};
     render(html`<section><header style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;position:sticky;top:0;z-index:2;background:var(--card-background-color)">
       <strong>${this._t('hub.calendar')} · ${this._getModuleCategory(mod)}</strong>
       <button style="cursor:pointer;color:inherit;background:none;border:0;font-size:23px;width:36px;height:36px"
         type="button" aria-label=${this._t('generic.close')} @click=${()=>dialog.close()}>×</button></header>
       <soccer-live-rounds .schedule=${true} .config=${config} .hass=${this._hass} .view=${view}></soccer-live-rounds>
     </section>`,dialog);
+  }
+
+  _moduleConfig(mod, resolvedEntity) {
+    const effectiveTeam = (mod.team && mod.team !== 'Geral') ? mod.team : ((this._config.team && this._config.team !== 'Geral') ? this._config.team : '');
+    const effectiveCategory = mod.category || this._getModuleCategory(mod);
+    return {
+      ...mod,
+      team: effectiveTeam || mod.team,
+      team_name: effectiveTeam || mod.team_name,
+      my_team: effectiveTeam || mod.my_team,
+      highlight_team: mod.highlight_team || effectiveTeam,
+      category: effectiveCategory,
+      competition: effectiveCategory,
+      skin: this._config.skin,
+      appearance: this._config.appearance || 'ha',
+      palette: this._config.palette || 'blue',
+      language: this._config.language,
+      entity: resolvedEntity,
+      card_type: mod.type || 'team',
+    };
   }
 
   _createModuleElement(mod) {
@@ -1630,24 +1597,7 @@ class SoccerLiveCard extends HTMLElement {
 
     const resolvedEntity = this._resolveModuleEntity(mod);
 
-    const effectiveTeam = (mod.team && mod.team !== 'Geral') ? mod.team : ((this._config.team && this._config.team !== 'Geral') ? this._config.team : '');
-    const effectiveCategory = mod.category || this._getModuleCategory(mod);
-    const modConfig = {
-      ...mod,
-      team: effectiveTeam || mod.team,
-      team_name: effectiveTeam || mod.team_name,
-      my_team: effectiveTeam || mod.my_team,
-      highlight_team: mod.highlight_team || effectiveTeam,
-      category: effectiveCategory,
-      competition: effectiveCategory,
-      skin: this._config.skin,
-      appearance: this._config.appearance || 'ha',
-      palette: this._config.palette || 'blue',
-      language: this._config.language,
-      entity: resolvedEntity,
-      card_type: type,
-    };
-
+    const modConfig = this._moduleConfig(mod, resolvedEntity);
     try {
       el.setConfig(modConfig);
       el._hubEntity = resolvedEntity;

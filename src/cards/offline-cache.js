@@ -67,14 +67,16 @@ export class OfflineCache {
     try {
       entityId = cacheId(entityId, config ?? data);
       const json = JSON.stringify(data);
+      if (json === undefined) return;
       const previous = _lastWritten.get(entityId);
       const timestamp = Date.now();
       if (previous?.json === json && timestamp - previous.timestamp < CACHE_DURATION / 2) return;
       if (_lastWritten.size >= MAX_LAST_WRITTEN) {
         _lastWritten.delete(_lastWritten.keys().next().value);
       }
-      const payload = { schema: CACHE_SCHEMA_VERSION, timestamp, data };
-      localStorage.setItem(CACHE_KEY_PREFIX + entityId, JSON.stringify(payload));
+      // Reuse the serialized attributes for both equality and storage.
+      const payload = `{"schema":${CACHE_SCHEMA_VERSION},"timestamp":${timestamp},"data":${json}}`;
+      localStorage.setItem(CACHE_KEY_PREFIX + entityId, payload);
       _lastWritten.set(entityId, {json, timestamp});
       // Score updates replace an existing key and need no full storage scan.
       if (!previous) this._prune();
@@ -104,7 +106,7 @@ export class OfflineCache {
 
       // Return cache if still valid
       if (age < CACHE_DURATION) {
-        return { data, age, isCached: true };
+        return { data, age, remaining: CACHE_DURATION - Math.max(0, age), isCached: true };
       }
 
       // Expired - remove it
@@ -134,47 +136,4 @@ export class OfflineCache {
       console.debug('Failed to clear all cache:', e);
     }
   }
-
-  static getAge(entityId, config = null) {
-    try {
-      entityId = cacheId(entityId, config);
-      const cached = localStorage.getItem(CACHE_KEY_PREFIX + entityId);
-      if (!cached) return null;
-      const { timestamp } = JSON.parse(cached);
-      const ageMs = Date.now() - timestamp;
-      const ageMin = Math.floor(ageMs / 60000);
-      if (ageMin < 60) return `${ageMin}m ago`;
-      const ageH = Math.floor(ageMin / 60);
-      if (ageH < 24) return `${ageH}h ago`;
-      const ageD = Math.floor(ageH / 24);
-      return `${ageD}d ago`;
-    } catch (e) {
-      return null;
-    }
-  }
 }
-
-// Usage in a card:
-// export class ExampleCard extends LitElement {
-//   render() {
-//     const stateObj = this.hass.states[this._config.entity];
-//
-//     if (!stateObj || stateObj.state === 'unavailable') {
-//       // Try cached data
-//       const cached = OfflineCache.get(this._config.entity);
-//       if (cached) {
-//         return html`
-//           <div class="offline-notice">
-//             📡 Offline — showing cached data from ${cached.age}
-//           </div>
-//           ${this._renderWithData(cached.data)}
-//         `;
-//       }
-//       return renderCardError('📡', 'Sensor unavailable', '...');
-//     }
-//
-//     // Cache the live data
-//     OfflineCache.set(this._config.entity, stateObj.attributes);
-//     return this._renderWithData(stateObj.attributes);
-//   }
-// }

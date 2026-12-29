@@ -53,16 +53,22 @@ function partitionFixtures(row, matches, previous, upcoming) {
     const key = matchIdentity(match);
     if (seen.has(key)) continue;
     const status = detectMatchStatusCode(match);
-    if (['FT', 'AET', 'PEN'].includes(status)) past.push(match);
-    else if (status === 'UNKNOWN' && isFinishedMatch(match)) past.push({...match, state:'post'});
-    else if (status === 'LIVE') live.push(match);
-    else if (status === 'PRE') next.push(match);
+    const time = matchTimestamp(match);
+    if (['FT', 'AET', 'PEN'].includes(status)) past.push({match, time});
+    else if (status === 'UNKNOWN' && isFinishedMatch(match)) past.push({match:{...match, state:'post'}, time});
+    else if (status === 'LIVE') live.push({match, time});
+    else if (status === 'PRE') next.push({match, time});
     else continue;
     seen.add(key);
   }
-  const byTime = (a, b) => (matchTimestamp(a) ?? Infinity) - (matchTimestamp(b) ?? Infinity);
-  return {past: past.sort((a, b) => (matchTimestamp(b) ?? 0) - (matchTimestamp(a) ?? 0)).slice(0, previous),
-    live: live.sort(byTime), next: next.sort(byTime).slice(0, upcoming)};
+  const byTime = (a,b) => (a.time ?? Infinity) - (b.time ?? Infinity);
+  const recent = (a,b) => (b.time ?? 0) - (a.time ?? 0);
+  const fixture = row => row.match;
+  return {
+    past:past.sort(recent).slice(0,previous).map(fixture),
+    live:live.sort(byTime).map(fixture),
+    next:next.sort(byTime).slice(0,upcoming).map(fixture),
+  };
 }
 
 export function standingFixtures(row, matches) {

@@ -6,12 +6,13 @@ from datetime import UTC, datetime
 import pytest
 
 from custom_components.soccer_live_hub.api import (
+    CachedFeed,
     Client,
     Unavailable,
     valid_events,
     valid_summary,
 )
-from custom_components.soccer_live_hub.discovery import identify
+from custom_components.soccer_live_hub.discovery import discover, identify
 from custom_components.soccer_live_hub.engine import (
     Engine,
     interval,
@@ -744,5 +745,71 @@ def test_live_poll_reuses_team_schedules_but_keeps_scores_fresh(monkeypatch):
         assert data["team:437"]["previous_matches"][0]["state"] == "post"
         assert not engine.live_details
         await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_discovery_reuses_only_an_unchanged_pair_and_protects_results():
+    class Feeds(Sample):
+        past = CachedFeed(events=[fixture("102")])
+        future = CachedFeed(events=[fixture("101", state="pre")])
+
+        async def schedule(self, team_id, future, ttl):
+            return self.future if future else self.past
+
+    async def scenario():
+        client = Feeds()
+        catalog = await client.catalog()
+        leagues, matches = await discover(client, PORTO, catalog, 300)
+        game = matches["101"]
+        matches.clear()
+        leagues.clear()
+        leagues, matches = await discover(client, PORTO, catalog, 300)
+        assert matches["101"] is game and "por.1" in leagues
+        client.future = CachedFeed(events=[fixture("103", CUP, "pre")])
+        leagues, matches = await discover(client, PORTO, catalog, 300)
+        assert set(matches) == {"102", "103"} and CUP in leagues
+        client.past = CachedFeed(events=[])
+        leagues, matches = await discover(client, PORTO, catalog, 300)
+        assert set(matches) == {"103"}
+        leagues, _ = await discover(client, {**PORTO, "slug": CUP}, catalog, 300)
+        assert set(leagues) == {CUP}
+        updated = {**catalog, CUP: {"name": "New edition"}}
+        leagues, _ = await discover(client, {**PORTO, "slug": CUP}, updated, 300)
+        assert leagues[CUP]["name"] == "New edition"
+
+    asyncio.run(scenario())
+
+
+def test_stop_domestic_search_for_each_resolved_date_and_retry_failed_lookups():
+    class Missing(Sample):
+        games = [
+            fixture("101", ""),
+            {**fixture("102", ""), "date": "2026-12-18T19:00Z"},
+        ]
+        past = CachedFeed(events=games)
+        future = CachedFeed(events=[])
+
+        async def schedule(self, team_id, future, ttl):
+            return self.future if future else self.past
+
+        async def board(self, slug, date="", ttl=0):
+            self.tables.append((slug, date))
+            if self.offline:
+                raise Unavailable
+            game = self.games[0 if date == "20261217" else 1]
+            return {"events": [game]}
+
+    async def scenario():
+        client = Missing()
+        catalog = await client.catalog()
+        client.offline = True
+        _, matches = await discover(client, PORTO, catalog, 300)
+        assert not any(m["league_slug"] for m in matches.values())
+        client.offline = False
+        client.tables.clear()
+        _, matches = await discover(client, PORTO, catalog, 300)
+        assert all(m["league_slug"] == "por.1" for m in matches.values())
+        assert sorted(client.tables) == [("por.1", "20261217"), ("por.1", "20261218")]
 
     asyncio.run(scenario())

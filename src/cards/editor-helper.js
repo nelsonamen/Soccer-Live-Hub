@@ -6,30 +6,15 @@ export const editorStyles = css`
   .card-config { display: flex; flex-direction: column; gap: 16px; }
   .option { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   label { font-size: 14px; color: var(--primary-text-color); }
-  .editor-section { margin-bottom: 20px; }
-  .editor-section h3 { margin: 12px 0 8px; font-size: 13px; text-transform: uppercase; color: var(--secondary-text-color); }
-  .editor-field { margin-bottom: 12px; }
   .field-label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--secondary-text-color); }
-  .field-hint { display: block; font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; }
-  select, input:not([type="checkbox"]), ha-entity-picker {
+  select {
     width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 14px;
     border-radius: 8px; border: 1px solid var(--divider-color, rgba(0,0,0,0.12));
     background: var(--card-background-color, #fff); color: var(--primary-text-color, #000);
   }
-  select:focus, input:focus { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: -1px; }
+  select:focus { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: -1px; }
   h3 { margin: 8px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--secondary-text-color); }
-  .hint { font-size: 12px; color: var(--secondary-text-color); }
-  .field-info { background: rgba(33, 150, 243, 0.1); border-left: 3px solid var(--primary-color); padding: 8px 12px; border-radius: 2px; font-size: 12px; margin-top: 8px; }
-  .field-warning { background: rgba(255, 152, 0, 0.1); border-left: 3px solid #ff9800; padding: 8px 12px; border-radius: 2px; font-size: 12px; margin-top: 8px; }
 `;
-
-// Languages offered by the cards (besides "" = inherit / HA locale), shown by
-// their endonym rather than the bare code.
-const LANGUAGES = [
-  ['en', 'English'],
-  ['pt', 'Português (Portugal)'],
-];
-const LANGUAGE_NAME = Object.fromEntries(LANGUAGES);
 
 export function fireEditorConfig(host, next) {
   if (typeof host._fireConfigChanged === 'function') return host._fireConfigChanged(next);
@@ -37,13 +22,6 @@ export function fireEditorConfig(host, next) {
   host._config = next;
   host.dispatchEvent(new CustomEvent('config-changed', { detail: { config: next }, bubbles: true, composed: true }));
   host.requestUpdate?.();
-}
-
-export function setEditorConfigValue(host, key, value, { removeEmpty = false } = {}) {
-  const next = { ...(host?._config || {}) };
-  if (removeEmpty && (value === '' || value === null || value === undefined)) delete next[key];
-  else next[key] = value;
-  fireEditorConfig(host, next);
 }
 
 const DEFAULT_UTILITY_EXCLUDES = [
@@ -213,17 +191,24 @@ export function discoverSoccerModels(hass, config = {}) {
   const leagueName = baseState?.attributes?.league_id || baseState?.attributes?.league || '';
 
   // The integration owns a single shared calendar per competition.
-  const hub = Object.entries(hass.states).filter(([, state]) => state?.attributes?.hub_domain === 'soccer_live_hub');
+  const hub = [];
+  for (const id in hass.states) {
+    const state = hass.states[id];
+    if (state?.attributes?.hub_domain === 'soccer_live_hub') hub.push([id,state]);
+  }
   const selected = hub.find(([id, state]) => state.attributes.sensor_type === 'team_matches_mixed'
     && (baseEntity ? id === baseEntity : !teamName || matchesTeamSensor(id, state.attributes, teamName)));
   if (selected || (hub.length && !teamName && !baseEntity)) {
     const attrs = selected?.[1].attributes;
     const slugs = (attrs?.competitions || []).map(c => c.slug);
     if (slugs.includes(attrs?.competition_code)) slugs.unshift(attrs.competition_code);
+    const phases = new Map();
     const find = type => {
       const entries = hub.filter(([, st]) => st.attributes.sensor_type === type && (type !== 'match_day' ||
         st.attributes.matches?.some(match => {
-          const info = resolveRoundInfo(match.season_info || '');
+          const phase = match.season_info || '';
+          if (!phases.has(phase)) phases.set(phase, resolveRoundInfo(phase));
+          const info = phases.get(phase);
           return info.key && !['round.group_stage', 'round.league_phase'].includes(info.key) && !info.isGeneric;
         })));
       if (!attrs) return entries[0]?.[0] || '';
@@ -240,13 +225,13 @@ export function discoverSoccerModels(hass, config = {}) {
     return models;
   }
 
+  const sensors = Object.entries(hass.states).filter(([id, state]) => isSoccerSensor(id, state));
   // Clean key for matching (e.g. 'feyenoord', 'fcporto', 'portugal', or 'ned_1')
   const cleanKey = (str) => String(str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const keyLeague = cleanKey(leagueName);
   const baseKey = baseEntity ? cleanKey(baseEntity.replace('sensor.', '').replace('soccer_live_', '')) : '';
 
-  for (const [entityId, stateObj] of Object.entries(hass.states)) {
-    if (!isSoccerSensor(entityId, stateObj)) continue;
+  for (const [entityId, stateObj] of sensors) {
     const sensorType = stateObj?.attributes?.sensor_type || '';
     const cleanId = cleanKey(entityId);
     const teamMatch = matchesTeamSensor(entityId, stateObj.attributes, teamName);
@@ -276,8 +261,7 @@ export function discoverSoccerModels(hass, config = {}) {
 
   // Fallback scan across all soccer states if models still empty
   if (!models.match_model && !teamName) {
-    for (const [entityId, stateObj] of Object.entries(hass.states)) {
-      if (!isSoccerSensor(entityId, stateObj)) continue;
+    for (const [entityId, stateObj] of sensors) {
       const sensorType = stateObj?.attributes?.sensor_type || '';
       const cleanId = entityId.toLowerCase();
       if (['team_matches_mixed', 'team_matches'].includes(sensorType) || (!sensorType && (cleanId.includes('all_mixed') || cleanId.includes('todos')))) {
@@ -286,8 +270,7 @@ export function discoverSoccerModels(hass, config = {}) {
       }
     }
     if (!models.match_model) {
-      for (const [entityId, stateObj] of Object.entries(hass.states)) {
-        if (!isSoccerSensor(entityId, stateObj)) continue;
+      for (const [entityId, stateObj] of sensors) {
         if (stateObj?.attributes?.sensor_type === 'team_match') {
           models.match_model = entityId;
           break;
@@ -297,8 +280,7 @@ export function discoverSoccerModels(hass, config = {}) {
   }
 
   if (!models.last_match_model && !teamName) {
-    for (const [entityId, stateObj] of Object.entries(hass.states)) {
-      if (!isSoccerSensor(entityId, stateObj)) continue;
+    for (const [entityId, stateObj] of sensors) {
       const sensorType = stateObj?.attributes?.sensor_type || '';
       const cleanId = entityId.toLowerCase();
       if (sensorType === 'last_match' || cleanId.includes('last')) {
@@ -309,8 +291,7 @@ export function discoverSoccerModels(hass, config = {}) {
   }
 
   if (!models.standings_model) {
-    for (const [entityId, stateObj] of Object.entries(hass.states)) {
-      if (!isSoccerSensor(entityId, stateObj)) continue;
+    for (const [entityId, stateObj] of sensors) {
       if (stateObj?.attributes?.sensor_type === 'standings') {
         models.standings_model = entityId;
         break;
@@ -319,8 +300,7 @@ export function discoverSoccerModels(hass, config = {}) {
   }
 
   if (!models.bracket_model) {
-    for (const [entityId, stateObj] of Object.entries(hass.states)) {
-      if (!isSoccerSensor(entityId, stateObj)) continue;
+    for (const [entityId, stateObj] of sensors) {
       const cleanId = entityId.toLowerCase();
       if (stateObj?.attributes?.sensor_type === 'bracket' || cleanId.includes('bracket') || stateObj?.attributes?.rounds || stateObj?.attributes?.bracket) {
         models.bracket_model = entityId;
@@ -337,97 +317,3 @@ export function discoverSoccerModels(hass, config = {}) {
   }
   return models;
 }
-
-/**
- * Shared language selector. The empty option inherits the language (the sensor's
- * shared card_defaults.language if set, else the HA locale) and shows that
- * explicitly, e.g. "nl · shared", consistently across every card editor.
- */
-export function renderLanguageControl(host, config, t) {
-  const label = (k) => (typeof t === 'function' ? t(k) : k);
-  const current = config?.language || '';
-  const autoLabel = label('lang.auto');
-  const onChange = (e) => {
-    const v = e.target.value;
-    const next = { ...config };
-    if (v) next.language = v; else delete next.language;
-    fireEditorConfig(host, next);
-  };
-  return html`
-    <label class="field-label">${label('editor.language')}</label>
-    <select @change=${onChange}>
-      <option value="" ?selected=${!current}>${autoLabel}</option>
-      ${LANGUAGES.map(([code, name]) => html`<option value="${code}" ?selected=${current === code}>${name}</option>`)}
-    </select>
-  `;
-}
-
-/** For a multi-entity card, a " (via <sensor>)" suffix naming the sensor whose
- * shared defaults are used (the first one), so it's clear where they come from.
- * Empty for single-entity cards, where it's obvious. */
-export function sharedVia(host, config, label) {
-  const entities = config?.entities;
-  if (!Array.isArray(entities) || entities.length <= 1) return '';
-  const id = entities[0];
-  if (!id) return '';
-  const name = host?.hass?.states?.[id]?.attributes?.friendly_name || id;
-  const via = typeof label === 'function' ? label('skin.via') : 'via';
-  return ` (${via} ${name})`;
-}
-
-export const renderFieldGroup = (label, hint, content) => html`
-  <div class="editor-field">
-    <label class="field-label">${label}</label>
-    ${content}
-    ${hint ? html`<span class="field-hint">${hint}</span>` : ''}
-  </div>
-`;
-
-export const renderEntitySelector = (label, hint, currentValue, callback, filterFn = null) => html`
-  <div class="editor-field">
-    <label class="field-label">${label}</label>
-    <select @change=${(e) => callback(e.target.value)}>
-      ${!currentValue ? html`<option value="">— ${label} —</option>` : ''}
-      <option value="${currentValue}" selected>${currentValue || label}</option>
-    </select>
-    ${hint ? html`<span class="field-hint">${hint}</span>` : ''}
-  </div>
-`;
-
-export const renderSelector = (label, hint, options, currentValue, callback, infoText = null) => html`
-  <div class="editor-field">
-    <label class="field-label">${label}</label>
-    <select @change=${(e) => callback(e.target.value)}>
-      ${options.map(opt => html`<option value="${opt}" ?selected=${opt === currentValue}>${opt}</option>`)}
-    </select>
-    ${hint ? html`<span class="field-hint">${hint}</span>` : ''}
-    ${infoText ? html`<div class="field-info">ℹ️ ${infoText}</div>` : ''}
-  </div>
-`;
-
-export const renderToggle = (label, hint, checked, callback, warningText = null) => html`
-  <div class="editor-field">
-    <label style="display: flex; align-items: center; gap: 8px;">
-      <input type="checkbox" .checked=${checked} @change=${(e) => callback(e.target.checked)} />
-      <span class="field-label" style="margin: 0;">${label}</span>
-    </label>
-    ${hint ? html`<span class="field-hint">${hint}</span>` : ''}
-    ${warningText ? html`<div class="field-warning">⚠️ ${warningText}</div>` : ''}
-  </div>
-`;
-
-export const renderNumberInput = (label, hint, min, max, value, callback, infoText = null) => html`
-  <div class="editor-field">
-    <label class="field-label">${label}</label>
-    <input type="number" min="${min}" max="${max}" .value=${value} @change=${(e) => callback(parseInt(e.target.value, 10))} />
-    ${hint ? html`<span class="field-hint">${hint}</span>` : ''}
-    ${infoText ? html`<div class="field-info">ℹ️ ${infoText}</div>` : ''}
-  </div>
-`;
-
-export const renderSection = (title, ...fields) => html`
-  <div class="editor-section">
-    <h3>${title}</h3>
-    ${fields}
-  </div>
-`;

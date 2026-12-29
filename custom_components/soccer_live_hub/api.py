@@ -28,6 +28,29 @@ def valid_slug(value):
     )
 
 
+class CachedFeed(dict):
+    """Derived data expires with its validated response in the bounded LRU."""
+
+    parsed = None
+
+
+def parsed_feed(feed, parser):
+    """Reuse read-only tables and catalogues only until the next HTTP refresh."""
+    if not isinstance(feed, CachedFeed):
+        return parser(feed)
+    if feed.parsed is None:
+        feed.parsed = parser(feed)
+    return feed.parsed
+
+
+def _catalog(data):
+    return {
+        x["slug"]: x
+        for x in data["leagues"]
+        if valid_slug(x.get("slug")) and x.get("name")
+    }
+
+
 class Client:
     def __init__(self, session):
         self.session = session
@@ -63,6 +86,8 @@ class Client:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        self.cache.clear()
+        self.failures.clear()
 
     async def _load(self, key, ttl, validate):
         url, _ = key
@@ -111,6 +136,7 @@ class Client:
             if not ttl:
                 self.cache.pop(key, None)
                 return data
+            data = CachedFeed(data)
             self.cache[key] = (monotonic(), ttl, data)
             self.cache.move_to_end(key)
             if len(self.cache) > 96:
@@ -131,11 +157,7 @@ class Client:
                 )
             ),
         )
-        return {
-            x["slug"]: x
-            for x in data.get("leagues", [])
-            if valid_slug(x.get("slug")) and x.get("name")
-        }
+        return parsed_feed(data, _catalog)
 
     async def teams(self, slug):
         data = await self.get(

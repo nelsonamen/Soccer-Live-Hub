@@ -6,7 +6,6 @@ import { resolveCompact } from "../../skin-config.js";
 import { renderLoading, spinnerStyles } from "../loading-spinner.js";
 import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from "../card-error.js";
 import { OfflineCache } from "../offline-cache.js";
-import { soccerHeaderStyles } from '../shared-header.js';
 import { renderMatchMeta, matchMetaStyles } from '../shared-match-meta.js';
 import { fixtureStyles, fixtureList } from '../shared-fixtures.js';
 import { standingText, matchWindow } from '../shared-standing.js';
@@ -67,7 +66,6 @@ class SoccerLiveTeamCard extends LitElement {
     this._loadingStarted = Date.now();
     this.myTeam = (config.my_team || '').toLowerCase();
     this.compact = config.compact === true;
-    if (!this._animationTimers) this._animationTimers = [];
   }
 
   _t(key, vars) {
@@ -81,16 +79,31 @@ class SoccerLiveTeamCard extends LitElement {
   connectedCallback() {
     super.connectedCallback();
     this._subscribeToEvents();
-    this._countdownInterval = setInterval(() => this.requestUpdate(), 30000);
-    this._loadingTimer = setTimeout(() => this.requestUpdate(), 10000);
+    if (this.hasUpdated) this.requestUpdate();
   }
 
+  _updateClock() {
+    clearTimeout(this._clockTimer);
+    const match = this._upcoming;
+    if (!this.isConnected || !match) return;
+    const clock = this.shadowRoot.querySelector('.clock.upcoming');
+    if (!clock) return;
+    const start = match.state === 'pre' && parseMatchDate(match.date);
+    const remaining = start ? start.getTime() - Date.now() : 0;
+    const text = this._liveCountdown(remaining) || match.date || '';
+    if (clock.textContent !== text) clock.textContent = text;
+    if (remaining > 0) {
+      // Only the clock text changes. A distant kickoff can sleep until the
+      // 48-hour window opens, within the browser's maximum timer delay.
+      const delay = Math.min(86400000, Math.max(30000, remaining - 48 * 3600000));
+      this._clockTimer = setTimeout(() => this._updateClock(), delay);
+    }
+  }
 
   disconnectedCallback() {
     super.disconnectedCallback();
-    clearInterval(this._countdownInterval);
-    this._countdownInterval = null;
-    clearTimeout(this._loadingTimer);
+    clearTimeout(this._clockTimer);
+    clearTimeout(this._retryTimer);
     this._eventSubscriptionGeneration = (this._eventSubscriptionGeneration || 0) + 1;
     this._eventSubscriptionPromise = null;
 
@@ -108,10 +121,18 @@ class SoccerLiveTeamCard extends LitElement {
     clearTimeout(this._toastTimer);
     this._toastTimer = null;
 
-    if (this._animationTimers) {
-      this._animationTimers.forEach(t => clearTimeout(t));
-      this._animationTimers = [];
-    }
+    this._animationTimers.forEach(timer => clearTimeout(timer));
+    this._animationTimers.clear();
+  }
+
+  _animationTimers = new Set();
+
+  _afterAnimation(fn, delay) {
+    const timer = setTimeout(() => {
+      this._animationTimers.delete(timer);
+      fn();
+    }, delay);
+    this._animationTimers.add(timer);
   }
 
   _subscribeToEvents() {
@@ -193,18 +214,18 @@ class SoccerLiveTeamCard extends LitElement {
 
   _triggerGoalCelebration(scoringSide, eventData) {
     const card = this.shadowRoot && this.shadowRoot.querySelector('ha-card');
-    if (!card) return;
+    if (!this.isConnected || !card) return;
 
     card.querySelectorAll('.confetti, .goal-banner, .goal-flash-overlay').forEach(e => e.remove());
     card.classList.remove('goal-flash');
     void card.offsetWidth;
     card.classList.add('goal-flash');
-    this._animationTimers.push(setTimeout(() => card.classList.remove('goal-flash'), 1700));
+    this._afterAnimation(() => card.classList.remove('goal-flash'), 1700);
 
     const flash = document.createElement('div');
     flash.className = 'goal-flash-overlay';
     card.appendChild(flash);
-    this._animationTimers.push(setTimeout(() => flash.remove(), 1000));
+    this._afterAnimation(() => flash.remove(), 1000);
 
     const banner = document.createElement('div');
     banner.className = 'goal-banner';
@@ -213,14 +234,14 @@ class SoccerLiveTeamCard extends LitElement {
     bannerText.textContent = (this._t('event.goal') || 'GOAL') + '!';
     banner.appendChild(bannerText);
     card.appendChild(banner);
-    this._animationTimers.push(setTimeout(() => banner.remove(), 1700));
+    this._afterAnimation(() => banner.remove(), 1700);
 
     const scoreEl = card.querySelector('.score-numbers');
     if (scoreEl) {
       scoreEl.classList.remove('goal-scored');
       void scoreEl.offsetWidth;
       scoreEl.classList.add('goal-scored');
-      this._animationTimers.push(setTimeout(() => scoreEl.classList.remove('goal-scored'), 1300));
+      this._afterAnimation(() => scoreEl.classList.remove('goal-scored'), 1300);
     }
 
     const sides = card.querySelectorAll('.team-side .team-logo-big');
@@ -229,15 +250,17 @@ class SoccerLiveTeamCard extends LitElement {
       scorerLogo.classList.remove('scorer-bounce');
       void scorerLogo.offsetWidth;
       scorerLogo.classList.add('scorer-bounce');
-      this._animationTimers.push(setTimeout(() => scorerLogo.classList.remove('scorer-bounce'), 1300));
+      this._afterAnimation(() => scorerLogo.classList.remove('scorer-bounce'), 1300);
     }
 
     if (navigator.vibrate) navigator.vibrate([180, 80, 180, 80, 280]);
 
-    this._animationTimers.push(setTimeout(() => this._showEventToast('soccer_live_goal', eventData), 600));
+    this._afterAnimation(() => this._showEventToast('soccer_live_goal', eventData), 600);
 
     const colors = ['#0f172a', '#0284c7', '#06b6d4', '#fbbf24', '#10b981', '#ef4444'];
     const emojis = ['⚽', '🎉', '✨', '🔥', '⭐'];
+    const pieces = [];
+    const fragment = document.createDocumentFragment();
     for (let i = 0; i < 36; i++) {
       const c = document.createElement('div');
       c.className = 'confetti';
@@ -255,20 +278,14 @@ class SoccerLiveTeamCard extends LitElement {
       c.style.setProperty('--dx', dx);
       c.style.setProperty('--dy', dy);
       c.style.animationDelay = (Math.random() * 0.3) + 's';
-      card.appendChild(c);
-      this._animationTimers.push(setTimeout(() => c.remove(), 2000));
+      fragment.appendChild(c);
+      pieces.push(c);
     }
+    card.appendChild(fragment);
+    this._afterAnimation(() => pieces.forEach(c => c.remove()), 2000);
   }
 
-  _parseMatchDate(dateStr) {
-    return parseMatchDate(dateStr);
-  }
-
-  _liveCountdown(match) {
-    if (!match || match.state !== 'pre') return null;
-    const d = this._parseMatchDate(match.date);
-    if (!d) return null;
-    const diffMs = d - new Date();
+  _liveCountdown(diffMs) {
     if (diffMs <= 0 || diffMs > 48 * 3600 * 1000) return null;
     const totalMin = Math.floor(diffMs / 60000);
     if (totalMin < 1) return this._t('time.now');
@@ -308,8 +325,8 @@ class SoccerLiveTeamCard extends LitElement {
     if (state === 'post') {
       return html`<div class="clock finished">${this._t('status.full_time')}</div>`;
     }
-    const countdown = this._liveCountdown(match);
-    return html`<div class="clock upcoming">${countdown || match.date || ''}</div>`;
+    this._upcoming = match;
+    return html`<div class="clock upcoming"></div>`;
   }
 
   _renderRecord(record) {
@@ -330,13 +347,6 @@ class SoccerLiveTeamCard extends LitElement {
   _renderStandingSummary(match, side) {
     const text = standingText(match, side, (k) => this._t(k));
     return text ? html`<div class="standing-summary">${text}</div>` : '';
-  }
-
-  _hexToRgb(hex) {
-    if (!hex || hex === 'N/A') return null;
-    const h = String(hex).replace('#', '');
-    if (h.length !== 6) return null;
-    return `${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)}`;
   }
 
   _renderTopScorer(scorer) {
@@ -399,6 +409,8 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   render() {
+    this._upcoming = null;
+    this._retryAfter = 0;
     applySkin(this, this._config);
     if (!this.hass || !this._config) return renderLoading(this._t('ui.loading'));
     const entityId = this._config.entity;
@@ -408,7 +420,9 @@ class SoccerLiveTeamCard extends LitElement {
     this.compact = resolveCompact(this._config, stateObj?.attributes?.card_defaults);
     let attributes = stateObj?.attributes;
     if (!stateObj || stateObj.state === 'unavailable') {
-      attributes = OfflineCache.get(entityId, attributes, this._config)?.data;
+      const cached = OfflineCache.get(entityId, attributes, this._config);
+      attributes = cached?.data;
+      if (cached) this._retryAfter = cached.remaining;
       if (!attributes?.matches && !stateObj) {
         return renderCardError('⚠️', this._t('ui.entity_not_found'), `${this._t('ui.entity_not_found')}: ${entityId}`, this._t('ui.check_entity_config'));
       }
@@ -420,7 +434,8 @@ class SoccerLiveTeamCard extends LitElement {
       return renderSyncStatusOrEmpty(attributes, k => this._t(k), () => '');
     }
     if (stateObj && stateObj.state !== 'unavailable' && this._isLoading) {
-      if (Date.now() - this._loadingStarted > 10000)
+      this._retryAfter = 10000 - (Date.now() - this._loadingStarted);
+      if (this._retryAfter <= 0)
         return renderCardError('⏱', this._t('ui.loading_timeout'), `${this._t('ui.entity_not_responding')}: ${this._config.entity}`, this._t('ui.check_integration'));
       return renderLoading(this._t('ui.loading'));
     }
@@ -457,23 +472,12 @@ class SoccerLiveTeamCard extends LitElement {
     const isLive = match.state === 'in';
     const isFinished = match.state === 'post';
     const showScore = isLive || isFinished;
-    const homeRgb = this._hexToRgb(match.home_color);
-    const awayRgb = this._hexToRgb(match.away_color);
-    const heroBgStyle = (homeRgb || awayRgb) ? `background:
-      radial-gradient(ellipse at 0% 0%, rgba(${homeRgb || 'var(--cl-accent-rgb, 2,132,199)'},0.18), transparent 55%),
-      radial-gradient(ellipse at 100% 100%, rgba(${awayRgb || 'var(--cl-accent-2-rgb, 15,23,42)'},0.18), transparent 55%)` : '';
     const myTeam = this.myTeam || (attributes.team_name || '').toLowerCase();
     const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
     const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
 
     return html`
       <ha-card class="featured ${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}">
-        <div class="bg-logos">
-          ${match.home_logo ? html`<div class="bg-logo home"><img src="${match.home_logo}" alt="" loading="lazy"></div>` : ''}
-          ${match.away_logo ? html`<div class="bg-logo away"><img src="${match.away_logo}" alt="" loading="lazy"></div>` : ''}
-        </div>
-        <div class="hero-bg" style="${heroBgStyle}"></div>
-
         ${this.showEventToasts && this._toastVisible ? html`
           <div class="event-toast variant-${this._toastVariant}" .textContent=${this._toastMessage}></div>
         ` : ''}
@@ -580,6 +584,11 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   updated(changedProperties) {
+    this._updateClock();
+    clearTimeout(this._retryTimer);
+    if (this.isConnected && this._retryAfter > 0) {
+      this._retryTimer = setTimeout(() => this.requestUpdate(), this._retryAfter);
+    }
     // Subscribe to HA events on first hass (connectedCallback fires before hass is set)
     if (changedProperties.has('hass') && this.hass && !this._eventSubscriptions?.length) {
       this._subscribeToEvents();
@@ -602,7 +611,7 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, soccerHeaderStyles, matchMetaStyles, spinnerStyles, fixtureStyles, css`
+    return [skinStyles, matchMetaStyles, spinnerStyles, fixtureStyles, css`
       :host {
         --cl-green: #10b981;
         --cl-gold: #f59e0b;
@@ -621,34 +630,10 @@ class SoccerLiveTeamCard extends LitElement {
         background: transparent;
         color: var(--cl-text);
       }
-      ha-card.empty {
-        padding: 24px;
-        text-align: center;
-        color: var(--cl-text-2);
-      }
-
-      .bg-logos, .hero-bg {
-        display: none !important;
-      }
-      ha-card.live .hero-bg {
-        background:
-          radial-gradient(ellipse at 0% 0%, rgba(239,68,68,0.25), transparent 50%),
-          radial-gradient(ellipse at 100% 100%, rgba(251,191,36,0.20), transparent 50%);
-        animation: hero-pulse 3s ease-in-out infinite;
-      }
-      @keyframes hero-pulse {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.6; }
-      }
-
-      .top-bar, .scoreboard, .stats-row, .meta-row {
+      .scoreboard, .stats-row, .meta-row {
         position: relative;
         z-index: 2;
       }
-
-      /* .top-bar / .competition / .comp-icon / .comp-name from soccerHeaderStyles */
-      /* Team-card top-bar needs z-index due to hero-bg overlay */
-      .top-bar { position: relative; z-index: 2; }
 
       @keyframes pulse-dot {
         0%, 100% { opacity: 1; transform: scale(1); }
@@ -892,7 +877,6 @@ class SoccerLiveTeamCard extends LitElement {
         border-top: 1px solid var(--cl-divider);
         background: var(--cl-card-2);
       }
-      /* .venue-item / .meta-item / .extras-row / .extra-chip removed — now .smm-* from matchMetaStyles */
       .info-btn {
         background: linear-gradient(135deg, var(--cl-accent), var(--cl-accent-2));
         color: white;
@@ -938,21 +922,18 @@ class SoccerLiveTeamCard extends LitElement {
           0 12px 40px rgba(0, 0, 0, 0.7),
           0 0 60px rgba(251, 191, 36, 0.4);
       }
-      .event-toast.variant-goal strong { color: var(--cl-gold-text); }
       .event-toast.variant-yellow {
         box-shadow:
           0 0 0 2px #f59e0b,
           0 0 0 4px rgba(245, 158, 11, 0.3),
           0 12px 40px rgba(0, 0, 0, 0.7);
       }
-      .event-toast.variant-yellow strong { color: #fbbf24; }
       .event-toast.variant-red {
         box-shadow:
           0 0 0 2px var(--cl-live),
           0 0 0 4px rgba(239, 68, 68, 0.3),
           0 12px 40px rgba(0, 0, 0, 0.7);
       }
-      .event-toast.variant-red strong { color: #fca5a5; }
       @keyframes toast-bounce {
         0%   { opacity: 0; transform: translate(-50%, -20px) scale(0.7); }
         8%   { opacity: 1; transform: translate(-50%, 0) scale(1.08); }
@@ -1144,35 +1125,13 @@ class SoccerLiveTeamCard extends LitElement {
 
       @media (max-width: 600px) {
         ha-card { padding: 12px !important; }
-        .hero { padding: 14px 10px 12px !important; }
-        .team-logo { width: 40px !important; height: 40px !important; }
-        .team-name { font-size: 12px !important; }
-        .score { font-size: 32px !important; letter-spacing: 4px !important; }
-        .vs-text { font-size: 18px !important; }
-        .stat-val { font-size: 11px !important; min-width: 24px !important; }
-        .stat-label { font-size: 9px !important; }
-        .comp-logo { width: 14px !important; height: 14px !important; }
-        .comp-name { font-size: 10px !important; }
-        .meta { font-size: 10px !important; padding: 8px 12px !important; }
-        .events { max-height: 180px !important; }
-        .event-row { padding: 4px 0 !important; font-size: 11px !important; }
-        .event-min { font-size: 10px !important; }
-        .form-indicator { width: 18px !important; height: 18px !important; font-size: 10px !important; }
       }
 
-      @media (max-width: 400px) {
-        .score { font-size: 28px !important; letter-spacing: 2px !important; }
-        .team-name { font-size: 11px !important; max-width: 70px !important; }
-        .event-icon { font-size: 12px !important; }
-      }
       /* Compact mode: smaller scoreboard, hide chips and secondary sections */
       ha-card.compact .team-logo-big { width: 48px !important; height: 48px !important; }
       ha-card.compact .team-name-big { font-size: 12px !important; }
       ha-card.compact .scoreboard { padding: 12px 16px !important; }
-      ha-card.compact .score-num { font-size: 36px !important; letter-spacing: 4px !important; }
       ha-card.compact .standing-summary { display: none; }
-      ha-card.compact .form-dots-row { display: none; }
-      ha-card.compact .top-scorer-row { display: none; }
       ha-card.compact .smm-chips { display: none; }
       ha-card.compact .meta-row { padding: 8px 14px !important; }
     `];

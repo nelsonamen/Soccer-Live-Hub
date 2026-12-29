@@ -3,7 +3,7 @@
 /**
  * Minify static Lit css tagged templates without touching quoted CSS content.
  *
- * Soccer Live does not interpolate values inside its css templates. Keeping
+ * Styles may include other static Lit CSS results via simple references. Keeping
  * this as a tiny local loader avoids adding another build dependency merely to
  * remove formatting whitespace from strings that JavaScript minifiers treat as
  * semantically opaque.

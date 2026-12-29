@@ -1039,6 +1039,8 @@ test('standings open an untracked team and nested match without losing the list 
   await expect(details).toContainText('Estádio do Rio Ave');
   await page.evaluate(()=>window.refreshTable(41));
   await expect(sheet.locator('dd').nth(1)).toHaveText('41');
+  await page.evaluate(()=>window.refreshTable(46));
+  await expect(sheet.locator('dd').first()).toHaveText('#1');
   await expect(details).toContainText('Estádio do Rio Ave');
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
@@ -1230,6 +1232,118 @@ test('mobile Matches keeps the featured match, venue, TV updates and independent
   await expect(fixtures).toHaveCount(0);
   await expect(featured.locator('.smm-venue')).toContainText('Estádio do Dragão');
   await expect(featured.locator('.smm-broadcast-banner')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the countdown updates only its clock and cancels work on live data or disconnect', async ({page}) => {
+  const errors = await open(page, {lang:'en'});
+  await page.clock.install({time:new Date('2026-10-12T11:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-10-12T11:00:10Z'));
+  await page.evaluate(() => {
+    const card = document.createElement('soccer-live-team');
+    const date = '2026-10-12T11:05:20Z';
+    const match = {event_id:'45',home_team:'Porto',away_team:'Benfica',date,date_iso:date,state:'pre'};
+    card.setConfig({entity:'sensor.team',language:'en'});
+    window.setGame = state => {
+      const attributes = {hub_domain:'soccer_live_hub',team_name:'Porto',matches:[{...match,state,clock:'42'}]};
+      card.hass = {...window.__previewHass,states:{'sensor.team':{state,attributes}}};
+    };
+    window.setGame('pre');
+    document.querySelector('#target').replaceChildren(card);
+  });
+  const team = target(page).locator('soccer-live-team');
+  await expect(team.locator('.clock')).toHaveText('in 5 min');
+  await team.evaluate(card => {
+    const render = card.render.bind(card);
+    card.renders = 0;
+    card.render = () => { card.renders++; return render(); };
+  });
+  await page.clock.fastForward(31000);
+  await expect(team.locator('.clock')).toHaveText('in 4 min');
+  expect(await team.evaluate(card => card.renders)).toBe(0);
+  await page.evaluate(() => window.setGame('in'));
+  await page.clock.fastForward(60000);
+  await expect(team.locator('.clock')).toHaveText('42');
+  expect(await team.evaluate(card => card.renders)).toBe(1);
+  await page.evaluate(() => window.setGame('pre'));
+  await expect(team.locator('.clock')).toHaveText('in 3 min');
+  await team.evaluate(card => { window.savedTeam = card; card.remove(); });
+  await page.clock.fastForward(60000);
+  expect(await page.evaluate(() => window.savedTeam.shadowRoot.querySelector('.clock').textContent)).toBe('in 3 min');
+  expect(errors).toEqual([]);
+});
+
+test('an open calendar skips unrelated updates and follows live scores, timezone, filters and language', async ({page}) => {
+  const errors = await open(page, {lang:'en'});
+  await page.evaluate(() => {
+    const hub = document.createElement('soccer-live-hub');
+    const game = {event_id:'one',date_iso:'2026-07-08T23:10Z',home_team:'Porto',away_team:'Benfica',
+      home_score:0,away_score:0,state:'in',clock:'11'};
+    const calendar = {state:'in',attributes:{sensor_type:'match_day',matches:[game],league_slug:'por.1'}};
+    hub.setConfig({modules:[{id:'one',type:'standings',entity:'sensor.calendar'}]});
+    hub.hass = {...window.__previewHass,language:'en',locale:{language:'en'},config:{time_zone:'UTC'},
+      states:{'sensor.calendar':calendar}};
+    document.querySelector('#target').replaceChildren(hub);
+  });
+  const hub = target(page).locator('soccer-live-hub');
+  await hub.locator('.schedule-button').click();
+  const clock = hub.locator('.sched-clock');
+  await expect(clock).toContainText('11');
+  const day = hub.locator('.sched-day');
+  await expect(day).toHaveAttribute('data-date','2026-07-08');
+  const renders = await hub.evaluate(async el => {
+    const rounds = el.querySelector('soccer-live-rounds');
+    let count = 0;
+    const render = rounds.render.bind(rounds);
+    rounds.render = () => { count++; return render(); };
+    for(let i=0;i<5;i++) {
+      el.hass = {...el._hass,states:{...el._hass.states,'sensor.temperature':{state:String(i)}}};
+      await rounds.updateComplete;
+    }
+    return count;
+  });
+  expect(renders).toBe(0);
+  await hub.locator('.sched-chip').first().click();
+  await hub.evaluate(el => {
+    const cal = el._hass.states['sensor.calendar'];
+    const matches = [{...cal.attributes.matches[0],home_score:1,clock:'12'}];
+    el.hass = {...el._hass,states:{'sensor.calendar':{...cal,attributes:{...cal.attributes,matches}}}};
+  });
+  await expect(clock).toContainText('12');
+  await expect(hub.locator('.sched-match')).toContainText('1 – 0');
+  await expect(hub.locator('.sched-chip').first()).toHaveAttribute('aria-pressed','true');
+  await hub.evaluate(el => {
+    el.hass = {...el._hass,language:'pt-PT',locale:{language:'pt-PT'},config:{time_zone:'Europe/Lisbon'}};
+  });
+  await expect(day).toHaveAttribute('data-date','2026-07-09');
+  await expect(hub.locator('dialog[open] header')).toContainText('Calendário');
+  expect(errors).toEqual([]);
+});
+
+test('an unchanged calendar rechecks midnight and the 12-hour visibility window', async ({page}) => {
+  const errors = await open(page, {lang:'en'});
+  await page.clock.install({time:new Date('2026-07-08T23:59:00Z')});
+  await page.evaluate(() => {
+    const hub = document.createElement('soccer-live-hub');
+    const matches = ['2026-07-08T12:01Z','2026-07-09T20:00Z'].map((date_iso,i) =>
+      ({event_id:String(i+1),home_team:'Porto',away_team:'Benfica',date_iso,state:'pre'}));
+    hub.setConfig({language:'en',modules:[{id:'one',type:'standings',entity:'sensor.calendar'}]});
+    hub.hass = {...window.__previewHass,config:{time_zone:'UTC'},
+      states:{'sensor.calendar':{state:'pre',attributes:{matches,sensor_type:'match_day'}}}};
+    document.querySelector('#target').replaceChildren(hub);
+  });
+  const hub = target(page).locator('soccer-live-hub');
+  await hub.locator('.schedule-button').click();
+  const day = hub.locator('.sched-day');
+  await expect(day).toHaveAttribute('data-date','2026-07-08');
+  await page.clock.fastForward(70000);
+  await hub.evaluate(el => {el.hass={...el._hass};});
+  await expect(day).toHaveAttribute('data-date','2026-07-09');
+  await hub.locator('.sched-chip').first().click();
+  await expect(day).toHaveCount(2);
+  await page.clock.fastForward(60000);
+  await hub.evaluate(el => {el.hass={...el._hass};});
+  await expect(day).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 

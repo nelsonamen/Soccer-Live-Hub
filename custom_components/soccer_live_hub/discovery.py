@@ -3,8 +3,9 @@
 import asyncio
 import re
 import unicodedata
+from weakref import ref
 
-from .api import Unavailable, valid_slug
+from .api import CachedFeed, Unavailable, valid_slug
 from .parsers import match
 
 
@@ -26,10 +27,11 @@ def identify(event, catalog):
         value = league.get(field) or event.get("league_" + field)
         if not value:
             continue
+        target = normalized(str(value))
         hits = [
             key
             for key, row in catalog.items()
-            if normalized(str(row.get(field) or "")) == normalized(str(value))
+            if normalized(str(row.get(field) or "")) == target
         ]
         if len(hits) == 1:
             return hits[0]
@@ -41,11 +43,21 @@ async def discover(client, team, catalog, ttl):
     past, future = await asyncio.gather(
         *(client.schedule(team_id, flag, ttl) for flag in (False, True))
     )
-    events = {str(e["id"]): e for e in future["events"] + past["events"] if e.get("id")}
     origin = team.get("slug", "")
+    # Always consult both TTLs. A replacement of either feed, a new catalogue
+    # or a different selection invalidates the pair. Do not retain evicted feeds.
+    cacheable = isinstance(past, CachedFeed) and isinstance(future, CachedFeed)
+    if cacheable and past.parsed:
+        other, source, selection, leagues, matches = past.parsed
+        if other() is future and source is catalog and selection == origin:
+            # Reconciliation can add or replace entries in both dictionaries.
+            return leagues.copy(), matches.copy()
+    events = {str(e["id"]): e for e in future["events"] + past["events"] if e.get("id")}
     resolved = {key: identify(event, catalog) for key, event in events.items()}
     unknown = {key for key, slug in resolved.items() if not slug}
+    # Discovery that needs secondary lookups must retry independently.
     if unknown:
+        cacheable = False
         for key in sorted(unknown):
             try:
                 summary = await client.summary("all", key, 43200)
@@ -59,8 +71,12 @@ async def discover(client, team, catalog, ttl):
             s.split(".")[0] for s in [origin, *resolved.values()] if s and "." in s
         }
         candidates = [s for s in catalog if s.split(".")[0] in roots]
-        for date in {events[k].get("date", "")[:10].replace("-", "") for k in unknown}:
-            if len(date) != 8 or not date.isdigit():
+        by_date = {}
+        for key in sorted(unknown):
+            date = events[key].get("date", "")[:10].replace("-", "")
+            by_date.setdefault(date, set()).add(key)
+        for date, pending in by_date.items():
+            if len(date) != 8 or not date.isdigit() or pending.isdisjoint(unknown):
                 continue
             for slug in candidates:
                 try:
@@ -76,7 +92,7 @@ async def discover(client, team, catalog, ttl):
                     ):
                         resolved[key] = slug
                         unknown.remove(key)
-                if not unknown:
+                if pending.isdisjoint(unknown):
                     break
     matches = {}
     leagues = {}
@@ -97,4 +113,6 @@ async def discover(client, team, catalog, ttl):
         leagues.setdefault(
             origin, catalog.get(origin, {"slug": origin, "name": origin})
         )
+    if cacheable:
+        past.parsed = (ref(future), catalog, origin, leagues.copy(), matches.copy())
     return leagues, matches

@@ -14,7 +14,7 @@ bundle = "soccer-live-hub.bundle.js"
 if (component / "www" / bundle).read_bytes() != (root / "dist" / bundle).read_bytes():
     raise ValueError("Build the matching card first")
 target = root / "soccer_live_hub.zip"
-with ZipFile(target, "w", compression=ZIP_DEFLATED) as archive:
+with ZipFile(target, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
     for source in sorted(component.rglob("*")):
         if source.is_file() and (
             source.suffix in {".js", ".json", ".py", ".yaml", ".md", ".png"}

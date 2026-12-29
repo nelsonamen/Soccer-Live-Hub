@@ -10,7 +10,7 @@ import { sortStandingsRows, standingFixtures, standingsSource } from './shared-s
 export const standingRowStyles = css`
   .team-link { padding:0; border:0; background:none; color:inherit; font:inherit; text-align:inherit; cursor:pointer; }
   .team-link:focus-visible { outline:2px solid var(--cl-accent); outline-offset:-2px; }
-  tr:has(.team-link), .group-row:has(.team-link) { cursor:pointer; }
+  tr:has(.team-link) { cursor:pointer; }
 `;
 
 // A Lit controller keeps the standings sheet and its nested match sheet together.
@@ -38,6 +38,13 @@ export class StandingDialog {
   bind({table, source, matches}) {
     // competitionView has already scoped this list to the selected edition.
     this.context = {attrs:table, source, matches};
+  }
+
+  // The host has already sorted the visible groups and indexed the fixtures
+  // for this exact edition. bind() replaces this context on every new view.
+  bindTable(groups, index) {
+    this.context.groups = groups;
+    this.context.index = index;
   }
 
   hostDisconnected() { this.close(); }
@@ -89,8 +96,12 @@ export class StandingDialog {
     const group = attrs.standings_groups?.find(g => g.name === this.group);
     const team = group?.standings?.find(r => sameTeamRef(r, this.row));
     if (!team) return this.close();
-    const scoped = matches.filter(m => !m.group || !group.name || String(m.group).toLowerCase() === String(group.name).toLowerCase());
-    const rank = sortStandingsRows(group.standings, {groupMatches: scoped}).find(r => sameTeamRef(r, team))?.rank;
+    let rows = this.shown.groups?.find(g => g.name === group.name)?.standings;
+    if (!rows) {
+      const scoped = matches.filter(m => !m.group || !group.name || String(m.group).toLowerCase() === String(group.name).toLowerCase());
+      rows = sortStandingsRows(group.standings, {groupMatches: scoped});
+    }
+    const rank = rows.find(r => sameTeamRef(r, team))?.rank;
     const lang = this.lang = this.currentLang;
     const tr = (key, vars) => t(key, lang, vars);
     const name = localizeTeamName(team.team_name || this.row.team_name, lang);
@@ -98,7 +109,8 @@ export class StandingDialog {
     const subtitle = attrs.standings_groups.length > 1 && group.name
       ? [league, formatGroupLabel(group.name, tr, attrs.standings_groups.length)].filter(Boolean).join(' · ')
       : league;
-    const {past, live, next} = standingFixtures(team, matches);
+    const games = this.shown.index?.get(String(team.team_id)) ?? matches;
+    const {past, live, next} = standingFixtures(team, games);
     const form = past.map(m => isTeamResultForSide(m, {id:team.team_id, name:team.team_name})).filter(Boolean);
     const difference = Number(team.goal_difference);
     const colors = {position:'A',points:'A',wins:'W',draws:'D',losses:'L',scored:'W',conceded:'L',

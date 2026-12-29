@@ -110,3 +110,19 @@ test('mixed, domestic and European views keep independent offline results and se
   assert.equal(OfflineCache.get(entity).data.previous_matches.length, 1);
   assert.equal(OfflineCache.get(entity, null, cup).data.season_year, 2026);
 });
+
+test('one serialization per write preserves escaped text and identical values skip storage', () => {
+  let serializations = 0;
+  let writes = 0;
+  const set = localStorage.setItem.bind(localStorage);
+  localStorage.setItem = (...args) => { writes++; set(...args); };
+  const expected = {matches:[{home_team:'Porto "A"', away_team:'São\nJoão'}]};
+  const data = {toJSON() { serializations++; return expected; }};
+  OfflineCache.set('sensor.quotes', data);
+  assert.equal(serializations, 1);
+  OfflineCache.set('sensor.quotes', expected);
+  assert.equal(writes, 1);
+  const cached = OfflineCache.get('sensor.quotes');
+  assert.deepEqual(cached.data, expected);
+  assert.equal(cached.age + cached.remaining, 86400000);
+});

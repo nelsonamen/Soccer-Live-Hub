@@ -3,14 +3,131 @@ import { displayCompetitionName } from './shared-competition.js';
 import { resolveRoundInfo } from './Bracket/bracket-model.js';
 import { matchCrests, matchRow } from './shared-match-row.js';
 import { historicalH2H } from './shared-archive-model.js';
-import { html, render } from 'lit';
+import { css, html, render } from 'lit';
 import { t, formatMatchDate, formatDateOnly, parseMatchDate, resolveLang } from '../i18n.js';
 import { scoreText, shootoutText, finalStatusText } from './shared-score.js';
 import { translateMatchStatus } from './shared-event-i18n.js';
 import { pitchStyles } from './shared-pitch.js';
 import { PopupDetails, updatedMatch } from './shared-detail-loader.js';
-import { renderPopupStats, renderGameDetails, renderTeamContext, renderPopupLineup, renderPopupSectionStyles, renderPopupTimeline } from './shared-match-sections.js';
+import { renderPopupStats, renderGameDetails, renderTeamContext, renderPopupLineup, popupSectionStyles, renderPopupTimeline } from './shared-match-sections.js';
 import { resolveMatchOutcome, headToHeadResult } from './shared-match-result.js';
+
+const popupStyles = css`
+  ${pitchStyles}
+  .soccer-live-popup-portal {
+    border: 0;
+    padding: 0;
+    margin: auto;
+    max-width: none;
+    max-height: none;
+    width: 100vw;
+    height: 100vh;
+    background: transparent;
+    color: inherit;
+    overflow: hidden;
+  }
+  .soccer-live-popup-portal::backdrop {
+    background: rgba(0,0,0,0.72);
+    backdrop-filter: blur(8px);
+  }
+  .popup-overlay {
+    position: fixed;
+    inset: 0;
+    pointer-events: auto;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: auto;
+    padding: 16px;
+    box-sizing: border-box;
+    font-family: var(--primary-font-family, sans-serif);
+  }
+  .popup-box {
+    background: var(--cl-bg, #1a1f2e);
+    border: 1px solid var(--cl-divider, rgba(255,255,255,0.08));
+    border-radius: 20px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.6);
+    color: var(--cl-text, #f8fafc);
+    max-height: 85vh;
+    max-width: 560px;
+    width: 100%;
+    overflow-y: auto;
+    padding: 24px;
+    margin: auto;
+    box-sizing: border-box;
+  }
+  .popup-dismiss{margin-left:auto;background:none;color:var(--cl-text);font-size:24px;min-width:36px;height:36px;border-radius:50%;border:0;cursor:pointer}
+  .popup-dismiss:hover{background:var(--cl-divider)}
+  .lmp-potm,.lmp-rated-row{display:flex;align-items:center;gap:8px;padding:5px 0}
+  .lmp-rating{margin-left:auto;color:white;padding:2px 6px;border-radius:6px}
+  .lmp-potm-label{color:var(--cl-accent)}
+  .popup-title {
+    position:sticky;top:0;z-index:3;display:flex;align-items:center;
+    background:var(--cl-bg);box-shadow:0 -24px var(--cl-bg);margin:0 0 10px;font-size:17px;font-weight:750;
+  }
+  .popup-legs { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
+  .popup-legs button { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 12px; background: transparent; color: inherit; border: 1px solid var(--cl-divider); cursor: pointer; }
+  .popup-legs button[aria-pressed="true"] { border-color: var(--cl-accent); font-weight: 700; }
+  .popup-score-row { display: flex; justify-content: center; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
+  .popup-team-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .popup-team-name { font-size: 12px; font-weight: 700; text-align: center; color: var(--cl-text, #f8fafc); line-height: 1.25; word-break: break-word; }
+  .popup-logo { width: 72px; height: 72px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4)); }
+  .popup-score-center { flex: 0 0 auto; text-align: center; padding-top: 14px; }
+  .popup-score { font-size: 42px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
+  .popup-score-sep { opacity: 0.4; }
+  .popup-clock { font-size: 12px; color: var(--cl-text-2, #94a3b8); margin-top: 8px; font-weight: 600; }
+  .popup-event-group { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
+  .popup-event-group.goal { background: rgba(var(--cl-accent-rgb, 2,132,199),0.1); border-color: var(--cl-accent, #0284c7); }
+  .popup-event-group.yellow { background: rgba(245,158,11,0.1); border-color: #f59e0b; }
+  .popup-event-group.red { background: rgba(239,68,68,0.1); border-color: #ef4444; }
+  .popup-event-title { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
+  .popup-event-group.goal .popup-event-title { color: var(--cl-accent, #0284c7); }
+  .popup-event-group.yellow .popup-event-title { color: #d97706; }
+  .popup-event-group.red .popup-event-title { color: #ef4444; }
+  .popup-event-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--cl-text, #cbd5e1); }
+  .popup-event-list li { margin: 4px 0; }
+  .popup-section { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
+  .popup-section-h2h { background: rgba(var(--cl-accent-rgb, 2,132,199),0.08); border-color: var(--cl-accent, #0284c7); }
+  .popup-section-title { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
+  .popup-section-title.h2h { color: var(--cl-accent, #0284c7); }
+  .popup-h2h-summary { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--cl-text-2, #cbd5e1); }
+  .popup-h2h-num { color: var(--cl-text, #fff); font-size: 18px; font-weight: 800; }
+  .popup-h2h-draw { color: var(--cl-text-2, #94a3b8); }
+  .popup-h2h-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
+  .popup-h2h-seg.home { background: var(--cl-accent, #0284c7); border-radius: 3px 0 0 3px; }
+  .popup-h2h-seg.draw { background: var(--cl-text-2, #94a3b8); }
+  .popup-h2h-seg.away { background: var(--cl-accent-2, #0f172a); border-radius: 0 3px 3px 0; }
+  .popup-h2h-list { margin: 0; padding: 0; list-style: none; }
+  .popup-h2h-row {padding:6px 0 2px}
+  .popup-h2h-summary > span {min-width:0;overflow-wrap:anywhere}
+  .popup-h2h-summary > span:last-child {text-align:right}
+  .popup-h2h-summary .popup-h2h-draw {flex:none;margin-inline:6px}
+  .popup-h2h-date { text-align: center; padding: 2px 0; font-size: 10px; color: var(--cl-text-2, #64748b); border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); list-style: none; }
+  .popup-close-btn {
+    background: linear-gradient(135deg, var(--cl-accent, #0284c7), var(--cl-accent-2, #0f172a));
+    color: white;
+    padding: 12px 20px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    margin-top: 20px;
+    font-weight: 800;
+    width: 100%;
+    font-size: 14px;
+  }
+  @media (max-width: 600px) {
+    .popup-box { padding: 16px; }
+    .popup-logo { width: 52px; height: 52px; }
+    .popup-score { font-size: 32px; }
+    .popup-score-center { padding-top: 10px; }
+  }
+  @media (max-width: 420px) {
+    .popup-overlay {padding-inline:8px}
+    .popup-box {padding-inline:10px}
+    .popup-box .mp-section, .popup-box .popup-section {padding-inline:8px}
+  }
+  ${popupSectionStyles}
+`;
 
 // One dialog per card. A second leg gets its own request only when viewed.
 export class MatchDialog {
@@ -75,7 +192,7 @@ export class MatchDialog {
     const match = game.details.read(this.host.hass, this.source, game.match, () => {
       if (this.games?.[this.index] === game) this._render();
     });
-    render(html`${this._renderPopupPortalStyles()}${renderPopupSectionStyles('popup', 8)}${this._renderPopup(match)}`, this.dialog);
+    render(html`<style>${popupStyles.cssText}</style>${this._renderPopup(match)}`, this.dialog);
   }
 
   _renderLegs() {
@@ -169,13 +286,13 @@ export class MatchDialog {
     const competition = displayCompetitionName(m.league_name || this.source?.league_name || '', this.lang);
     const phase = resolveRoundInfo(m.season_info || m.round || '');
     const subtitle = [competition, phase.key ? translate(phase.key, phase.vars) : ''].filter(Boolean).join(' · ');
-    const timeline = renderPopupTimeline(m, { translate, prefix: 'popup' });
+    const timeline = renderPopupTimeline(m, { translate });
     const crest = matchCrests(m, this.source, this.host.hass?.states);
     const details = renderGameDetails(m, translate, [
       renderPopupStats(m, translate),
       timeline ? '' : this._renderPopupEventGroups(m),
       this._renderRatings(m),
-      renderPopupLineup(m, { translate, prefix: 'popup' }),
+      renderPopupLineup(m, { translate }),
       timeline,
       this._renderPopupH2H(m, crest),
       renderTeamContext(m, translate, this.lang, crest),
@@ -215,126 +332,6 @@ export class MatchDialog {
           <button class="popup-close-btn" @click="${() => this.close()}">${this._t('generic.close')}</button>
         </div>
       </div>
-    `;
-  }
-
-  _renderPopupPortalStyles() {
-    return html`
-      <style>
-        ${pitchStyles.cssText}
-        .soccer-live-popup-portal {
-          border: 0;
-          padding: 0;
-          margin: auto;
-          max-width: none;
-          max-height: none;
-          width: 100vw;
-          height: 100vh;
-          background: transparent;
-          color: inherit;
-          overflow: hidden;
-        }
-        .soccer-live-popup-portal::backdrop {
-          background: rgba(0,0,0,0.72);
-          backdrop-filter: blur(8px);
-        }
-        .popup-overlay {
-          position: fixed;
-          inset: 0;
-          pointer-events: auto;
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          overflow: auto;
-          padding: 16px;
-          box-sizing: border-box;
-          font-family: var(--primary-font-family, sans-serif);
-        }
-        .popup-box {
-          background: var(--cl-bg, #1a1f2e);
-          border: 1px solid var(--cl-divider, rgba(255,255,255,0.08));
-          border-radius: 20px;
-          box-shadow: 0 24px 64px rgba(0,0,0,0.6);
-          color: var(--cl-text, #f8fafc);
-          max-height: 85vh;
-          max-width: 560px;
-          width: 100%;
-          overflow-y: auto;
-          padding: 24px;
-          margin: auto;
-          box-sizing: border-box;
-        }
-        .popup-dismiss{margin-left:auto;background:none;color:var(--cl-text);font-size:24px;min-width:36px;height:36px;border-radius:50%;border:0;cursor:pointer}
-        .popup-dismiss:hover{background:var(--cl-divider)}
-        .lmp-potm,.lmp-rated-row{display:flex;align-items:center;gap:8px;padding:5px 0}
-        .lmp-rating{margin-left:auto;color:white;padding:2px 6px;border-radius:6px}
-        .lmp-potm-label{color:var(--cl-accent)}
-        .popup-title {
-          position:sticky;top:0;z-index:3;display:flex;align-items:center;
-          background:var(--cl-bg);box-shadow:0 -24px var(--cl-bg);margin:0 0 10px;font-size:17px;font-weight:750;
-        }
-        .popup-legs { display: flex; justify-content: center; gap: 8px; margin-bottom: 14px; }
-        .popup-legs button { font: inherit; font-size: 13px; padding: 8px 14px; border-radius: 12px; background: transparent; color: inherit; border: 1px solid var(--cl-divider); cursor: pointer; }
-        .popup-legs button[aria-pressed="true"] { border-color: var(--cl-accent); font-weight: 700; }
-        .popup-score-row { display: flex; justify-content: center; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
-        .popup-team-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-        .popup-team-name { font-size: 12px; font-weight: 700; text-align: center; color: var(--cl-text, #f8fafc); line-height: 1.25; word-break: break-word; }
-        .popup-logo { width: 72px; height: 72px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4)); }
-        .popup-score-center { flex: 0 0 auto; text-align: center; padding-top: 14px; }
-        .popup-score { font-size: 42px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
-        .popup-score-sep { opacity: 0.4; }
-        .popup-clock { font-size: 12px; color: var(--cl-text-2, #94a3b8); margin-top: 8px; font-weight: 600; }
-        .popup-event-group { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
-        .popup-event-group.goal { background: rgba(var(--cl-accent-rgb, 2,132,199),0.1); border-color: var(--cl-accent, #0284c7); }
-        .popup-event-group.yellow { background: rgba(245,158,11,0.1); border-color: #f59e0b; }
-        .popup-event-group.red { background: rgba(239,68,68,0.1); border-color: #ef4444; }
-        .popup-event-title { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
-        .popup-event-group.goal .popup-event-title { color: var(--cl-accent, #0284c7); }
-        .popup-event-group.yellow .popup-event-title { color: #d97706; }
-        .popup-event-group.red .popup-event-title { color: #ef4444; }
-        .popup-event-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--cl-text, #cbd5e1); }
-        .popup-event-list li { margin: 4px 0; }
-        .popup-section { margin-bottom: 14px; padding: 14px; border-radius: 10px; border-left: 3px solid; }
-        .popup-section-h2h { background: rgba(var(--cl-accent-rgb, 2,132,199),0.08); border-color: var(--cl-accent, #0284c7); }
-        .popup-section-title { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
-        .popup-section-title.h2h { color: var(--cl-accent, #0284c7); }
-        .popup-h2h-summary { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--cl-text-2, #cbd5e1); }
-        .popup-h2h-num { color: var(--cl-text, #fff); font-size: 18px; font-weight: 800; }
-        .popup-h2h-draw { color: var(--cl-text-2, #94a3b8); }
-        .popup-h2h-bar { display: flex; gap: 2px; height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 12px; }
-        .popup-h2h-seg.home { background: var(--cl-accent, #0284c7); border-radius: 3px 0 0 3px; }
-        .popup-h2h-seg.draw { background: var(--cl-text-2, #94a3b8); }
-        .popup-h2h-seg.away { background: var(--cl-accent-2, #0f172a); border-radius: 0 3px 3px 0; }
-        .popup-h2h-list { margin: 0; padding: 0; list-style: none; }
-        .popup-h2h-row {padding:6px 0 2px}
-        .popup-h2h-summary > span {min-width:0;overflow-wrap:anywhere}
-        .popup-h2h-summary > span:last-child {text-align:right}
-        .popup-h2h-summary .popup-h2h-draw {flex:none;margin-inline:6px}
-        .popup-h2h-date { text-align: center; padding: 2px 0; font-size: 10px; color: var(--cl-text-2, #64748b); border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.06)); list-style: none; }
-        .popup-close-btn {
-          background: linear-gradient(135deg, var(--cl-accent, #0284c7), var(--cl-accent-2, #0f172a));
-          color: white;
-          padding: 12px 20px;
-          border: none;
-          border-radius: 12px;
-          cursor: pointer;
-          margin-top: 20px;
-          font-weight: 800;
-          width: 100%;
-          font-size: 14px;
-        }
-        @media (max-width: 600px) {
-          .popup-box { padding: 16px; }
-          .popup-logo { width: 52px; height: 52px; }
-          .popup-score { font-size: 32px; }
-          .popup-score-center { padding-top: 10px; }
-        }
-        @media (max-width: 420px) {
-          .popup-overlay {padding-inline:8px}
-          .popup-box {padding-inline:10px}
-          .popup-box .mp-section, .popup-box .popup-section {padding-inline:8px}
-        }
-      </style>
     `;
   }
 

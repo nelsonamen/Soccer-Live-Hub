@@ -141,3 +141,22 @@ test('retired table limits, compact options and totals are ignored on old dashbo
     assert.ok(!(key in config.modules[0]));
   }
 });
+
+test('a competition view is shared only while all linked sources and selections agree', () => {
+  const states = {
+    'sensor.t':state({...league, sensor_type:'standings',standings_groups:[{standings:[{team_name:'Porto'}]}]}),
+    'sensor.c':state({...league, sensor_type:'match_day', matches:[game(1,'in',{clock:'51'})]}),
+  };
+  const config = {entity:'sensor.t',matches_entity:'sensor.c',rounds_entity:'sensor.knockout'};
+  const first = competitionView(states, config);
+  assert.equal(first, competitionView({...states, 'sensor.light':state({})}, {...config}));
+  assert.notEqual(first, competitionView(states, {...config,season:2027}));
+  states['sensor.c'] = state({...states['sensor.c'].attributes,matches:[game(1,'in',{clock:'52'})]});
+  const updated = competitionView(states, config);
+  assert.equal(updated.matches[0].clock, '52');
+  assert.equal(first.matches[0].clock, '51');
+  states['sensor.knockout'] = state({...league, rounds:[]});
+  assert.notEqual(updated, competitionView(states, config));
+  states['sensor.c'] = state({...states['sensor.c'].attributes,season_year:2027});
+  assert.equal(competitionView(states, config).matches.length,0);
+});

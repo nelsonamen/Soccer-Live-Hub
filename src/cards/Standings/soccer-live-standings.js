@@ -283,8 +283,7 @@ class SoccerLiveStandingsCard extends LitElement {
     return { champions: [], europa: [], conference: [], relegation: null };
   }
 
-  _getZoneLabels() {
-    const zones = this._getZoneConfig();
+  _getZoneLabels(zones) {
     const overrides = zones.labels || {};
     return {
       champions: overrides.champions !== undefined ? overrides.champions : DEFAULT_ZONE_LABELS.champions,
@@ -341,14 +340,12 @@ class SoccerLiveStandingsCard extends LitElement {
     return standings.every(t => num(t.wins) + num(t.draws) + num(t.losses) === 0);
   }
 
-  _zoneClass(rank, total, team) {
+  _zoneClass(rank, total, team, zones) {
     // ESPN provides zone color directly — use it when available
     if (team && team.zone_color) return 'zone-espn';
 
-    const zones = this._getZoneConfig();
-
     if (this._positionInZone(rank, total, zones.champions)) {
-      if (rank === 1 && !this._isCupGroupStage()) return 'zone-cl rank-first';
+      if (rank === 1 && zones.kind !== 'cup_group') return 'zone-cl rank-first';
       return 'zone-cl';
     }
     if (this._positionInZone(rank, total, zones.europa)) return 'zone-el';
@@ -441,6 +438,7 @@ class SoccerLiveStandingsCard extends LitElement {
       const mine = sortedGroups.findIndex(g=>g.standings.some(r=>teamMatchesName(r.team_name,this.highlightTeam)));
       if (mine > 0) sortedGroups.unshift(...sortedGroups.splice(mine,1));
     }
+    this._teamDialog.bindTable(sortedGroups, this._formIndex);
     const filteredStandings = sortedGroups[0]?.standings || [];
 
     const total = filteredStandings.length;
@@ -482,6 +480,7 @@ class SoccerLiveStandingsCard extends LitElement {
   }
 
   _renderFullTable(standings, total, groupName) {
+    const zones = this._getZoneConfig();
     return html`
       <table class="standings-table">
         <thead>
@@ -513,10 +512,10 @@ class SoccerLiveStandingsCard extends LitElement {
             const gdLabel = gd === null ? '-' : (gd > 0 ? `+${gd}` : `${gd}`);
             const displayTeam = this._teamLabel(team.team_name);
             return html`
-              <tr @click=${() => this._teamDialog.open(team, groupName)} class="${this._zoneClass(team.rank, total, team)} ${isHighlighted ? 'highlighted-team' : ''}">
+              <tr @click=${() => this._teamDialog.open(team, groupName)} class="${this._zoneClass(team.rank, total, team, zones)} ${isHighlighted ? 'highlighted-team' : ''}">
                 <td style="${team.zone_color ? `border-left:3px solid ${team.zone_color};padding-left:11px` : ''}"><div class="rank-cell"><div class="rank-num">${team.rank}</div></div></td>
                 <td class="team-cell">
-                  ${team.team_logo && team.team_logo !== 'N/A' ? html`<img src="${team.team_logo}" alt="" />` : ''}
+                  ${team.team_logo && team.team_logo !== 'N/A' ? html`<img loading="lazy" decoding="async" src="${team.team_logo}" alt="" />` : ''}
                   <div class="tname-group">
                     <button class="team-link tname" type="button" aria-haspopup="dialog">${displayTeam}${this._form(team)}</button>
                     ${this.showGoalsFor && parseInt(team.goals_for, 10) >= 0 ? html`<span class="goals-for-hint">⚽ ${team.goals_for}</span>` : ''}
@@ -561,7 +560,7 @@ class SoccerLiveStandingsCard extends LitElement {
 
     // Fallback: hardcoded zone presets
     const zones = this._getZoneConfig();
-    const labels = this._getZoneLabels();
+    const labels = this._getZoneLabels(zones);
     const items = [
       { key: 'champions', dot: 'cl', positions: zones.champions, label: labels.champions },
       { key: 'europa', dot: 'el', positions: zones.europa, label: labels.europa },
@@ -854,19 +853,15 @@ class SoccerLiveStandingsCard extends LitElement {
         box-shadow: 0 0 0 2px var(--cl-gold), 0 0 0 4px rgba(251,191,36,0.3),
                     0 12px 40px rgba(0,0,0,0.7), 0 0 60px rgba(251,191,36,0.4);
       }
-      .event-toast.variant-goal strong { color: var(--cl-gold-text); }
       .event-toast.variant-yellow {
         box-shadow: 0 0 0 2px #f59e0b, 0 0 0 4px rgba(245,158,11,0.3), 0 12px 40px rgba(0,0,0,0.7);
       }
-      .event-toast.variant-yellow strong { color: #fbbf24; }
       .event-toast.variant-red {
         box-shadow: 0 0 0 2px var(--cl-live), 0 0 0 4px rgba(239,68,68,0.3), 0 12px 40px rgba(0,0,0,0.7);
       }
-      .event-toast.variant-red strong { color: #fca5a5; }
       .event-toast.variant-finished {
         box-shadow: 0 0 0 2px var(--cl-green), 0 0 0 4px rgba(16,185,129,0.3), 0 12px 40px rgba(0,0,0,0.7);
       }
-      .event-toast.variant-finished strong { color: #6ee7b7; }
       @keyframes toast-bounce {
         0%   { opacity: 0; transform: translate(-50%, -20px) scale(0.7); }
         8%   { opacity: 1; transform: translate(-50%, 0) scale(1.08); }
