@@ -11,12 +11,54 @@
         }
       },
       "select_competition_for_team": {
-        "title": "Competition",
-        "data": {
-          "competition_code": "Competition"
+        "title": "Team",
+        "menu_options": {
+          "team_search": "Search for a team",
+          "clubs": "Clubs",
+          "national_teams": "National teams",
+          "by_competition": "Find a team by competition",
+          "follow": "Back"
         }
       },
-      "league": {
+      "team_search": {
+        "title": "Search for a team",
+        "description": "Enter a club or national team name. Leave blank to go back.",
+        "data": {
+          "query": "Team name"
+        },
+        "submit": "Search"
+      },
+      "region": {
+        "title": "Choose a region",
+        "menu_options": {
+          "competition_search": "Search for a competition",
+          "uefa": "Europe",
+          "conmebol": "South America",
+          "concacaf": "North and Central America and the Caribbean",
+          "caf": "Africa",
+          "afc": "Asia",
+          "ofc": "Oceania",
+          "international": "International competitions",
+          "all_competitions": "All competitions",
+          "follow": "Back",
+          "select_competition_for_team": "Back"
+        }
+      },
+      "area": {
+        "title": "Country or confederation",
+        "data": {
+          "area": "Country or confederation"
+        }
+      },
+      "competition_search": {
+        "title": "Search for a competition",
+        "description": "Enter part of a name or an ESPN code. Leave blank to go back.",
+        "data": {
+          "query": "Competition name or code"
+        },
+        "submit": "Search"
+      },
+      "competition": {
         "title": "Competition",
         "data": {
           "competition_code": "Competition"
@@ -40,11 +82,20 @@
         "data": {
           "selection": "Remove"
         }
+      },
+      "country": {
+        "title": "Clubs",
+        "description": "Choose the league country. For other clubs, search by name or choose a competition.",
+        "data": {
+          "area": "Country"
+        }
       }
     },
     "error": {
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
-      "invalid_id": "Enter a numeric ESPN ID."
+      "invalid_id": "Enter a numeric ESPN ID.",
+      "invalid_query": "Enter between 2 and 80 characters.",
+      "no_results": "No results. Try a different name or selection."
     },
     "abort": {
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
@@ -65,12 +116,54 @@
         }
       },
       "select_competition_for_team": {
-        "title": "Competition",
-        "data": {
-          "competition_code": "Competition"
+        "title": "Team",
+        "menu_options": {
+          "team_search": "Search for a team",
+          "clubs": "Clubs",
+          "national_teams": "National teams",
+          "by_competition": "Find a team by competition",
+          "follow": "Back"
         }
       },
-      "league": {
+      "team_search": {
+        "title": "Search for a team",
+        "description": "Enter a club or national team name. Leave blank to go back.",
+        "data": {
+          "query": "Team name"
+        },
+        "submit": "Search"
+      },
+      "region": {
+        "title": "Choose a region",
+        "menu_options": {
+          "competition_search": "Search for a competition",
+          "uefa": "Europe",
+          "conmebol": "South America",
+          "concacaf": "North and Central America and the Caribbean",
+          "caf": "Africa",
+          "afc": "Asia",
+          "ofc": "Oceania",
+          "international": "International competitions",
+          "all_competitions": "All competitions",
+          "follow": "Back",
+          "select_competition_for_team": "Back"
+        }
+      },
+      "area": {
+        "title": "Country or confederation",
+        "data": {
+          "area": "Country or confederation"
+        }
+      },
+      "competition_search": {
+        "title": "Search for a competition",
+        "description": "Enter part of a name or an ESPN code. Leave blank to go back.",
+        "data": {
+          "query": "Competition name or code"
+        },
+        "submit": "Search"
+      },
+      "competition": {
         "title": "Competition",
         "data": {
           "competition_code": "Competition"
@@ -112,13 +205,22 @@
         "data": {
           "selection": "Remove"
         }
+      },
+      "country": {
+        "title": "Clubs",
+        "description": "Choose the league country. For other clubs, search by name or choose a competition.",
+        "data": {
+          "area": "Country"
+        }
       }
     },
     "error": {
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
       "invalid_id": "Enter a numeric ESPN ID.",
       "select_competition": "Select at least one competition or turn on automatic mode.",
-      "disable_automatic": "Turn off automatic mode to follow only the selected competitions."
+      "disable_automatic": "Turn off automatic mode to follow only the selected competitions.",
+      "invalid_query": "Enter between 2 and 80 characters.",
+      "no_results": "No results. Try a different name or selection."
     },
     "abort": {
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
@@ -193,7 +295,73 @@
         "por_dot_taca_dot_portugal": "Portuguese Cup",
         "uefa_dot_champions": "UEFA Champions League",
         "uefa_dot_europa": "UEFA Europa League",
-        "uefa_dot_europa_dot_conf": "UEFA Conference League"
+        "uefa_dot_europa_dot_conf": "UEFA Conference League",
+        "por_dot_1_dot_promotion_dot_relegation": "Portuguese League promotion/relegation play-offs",
+        "uefa_dot_w_dot_nations": "UEFA Women's Nations League",
+        "uefa_dot_wchampions": "UEFA Women's Champions League",
+        "fifa_dot_wwc": "FIFA Women's World Cup",
+        "fifa_dot_cwc": "FIFA Club World Cup",
+        "back": "↩ Back"
+      }
+    },
+    "area": {
+      "options": {
+        "arg": "Argentina",
+        "aus": "Australia",
+        "aut": "Austria",
+        "bel": "Belgium",
+        "bol": "Bolivia",
+        "bra": "Brazil",
+        "can": "Canada",
+        "chi": "Chile",
+        "chn": "China",
+        "col": "Colombia",
+        "crc": "Costa Rica",
+        "cyp": "Cyprus",
+        "den": "Denmark",
+        "ecu": "Ecuador",
+        "eng": "England",
+        "esp": "Spain",
+        "fra": "France",
+        "ger": "Germany",
+        "gre": "Greece",
+        "gua": "Guatemala",
+        "hon": "Honduras",
+        "ind": "India",
+        "irl": "Ireland",
+        "ita": "Italy",
+        "jpn": "Japan",
+        "ksa": "Saudi Arabia",
+        "mex": "Mexico",
+        "ned": "Netherlands",
+        "nor": "Norway",
+        "nzl": "New Zealand",
+        "par": "Paraguay",
+        "per": "Peru",
+        "por": "Portugal",
+        "rsa": "South Africa",
+        "rus": "Russia",
+        "sco": "Scotland",
+        "slv": "El Salvador",
+        "swe": "Sweden",
+        "tur": "Türkiye",
+        "uru": "Uruguay",
+        "usa": "United States",
+        "ven": "Venezuela",
+        "uefa": "UEFA",
+        "conmebol": "CONMEBOL",
+        "concacaf": "Concacaf",
+        "caf": "CAF",
+        "afc": "AFC",
+        "ofc": "OFC",
+        "back": "↩ Back"
+      }
+    },
+    "team": {
+      "options": {
+        "back": "↩ Back",
+        "men": "Men",
+        "women": "Women"
       }
     }
   }

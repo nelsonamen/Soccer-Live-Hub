@@ -23,6 +23,17 @@ The Hub manages teams, competitions and shared data. The card controls what appe
 
 3. **Add the card.** Refresh your browser, edit your dashboard and select **Add card → Soccer Live Hub**.
 
+## Find a team or competition
+
+- **Team → Search for a team** looks up a club or national team by name on ESPN. Choose the team from the results. Teams with identical names have extra details to tell them apart.
+- **Team → Clubs → Europe → Portugal** lists the Primeira Liga clubs. For other teams, search by name or use **Find a team by competition**.
+- **Team → National teams → Europe** distinguishes the men's and women's teams. Regional lists depend on which competitions ESPN covers.
+- **Competition** lets you search by name or ESPN code, browse by region or open **All competitions**. Under **Europe**, choose **Portugal** for domestic competitions or **UEFA** for European ones.
+
+Competition search uses the Hub catalogue and ignores accents. For example, try **Champions League**, **Liga dos Campeoes** or the exact ESPN code `uefa.champions`.
+
+Team search sends the name to ESPN when you select **Search**. To go back, leave the search blank or choose **Back** from a list.
+
 ## Choose competitions by team
 
 The Hub automatically follows every competition ESPN lists for your team. To choose which ones to follow, open **Soccer Live Hub → Configure → Manage competitions by team**.

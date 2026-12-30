@@ -11,12 +11,54 @@
         }
       },
       "select_competition_for_team": {
-        "title": "Competição",
-        "data": {
-          "competition_code": "Competição"
+        "title": "Equipa",
+        "menu_options": {
+          "team_search": "Pesquisar equipa",
+          "clubs": "Clubes",
+          "national_teams": "Seleções nacionais",
+          "by_competition": "Escolher equipa por competição",
+          "follow": "Voltar"
         }
       },
-      "league": {
+      "team_search": {
+        "title": "Pesquisar equipa",
+        "description": "Escreva o nome de um clube ou de uma seleção. Deixe em branco para voltar.",
+        "data": {
+          "query": "Nome da equipa"
+        },
+        "submit": "Pesquisar"
+      },
+      "region": {
+        "title": "Escolha uma região",
+        "menu_options": {
+          "competition_search": "Pesquisar competição",
+          "uefa": "Europa",
+          "conmebol": "América do Sul",
+          "concacaf": "América do Norte, Central e Caraíbas",
+          "caf": "África",
+          "afc": "Ásia",
+          "ofc": "Oceânia",
+          "international": "Internacionais",
+          "all_competitions": "Todas as competições",
+          "follow": "Voltar",
+          "select_competition_for_team": "Voltar"
+        }
+      },
+      "area": {
+        "title": "País ou confederação",
+        "data": {
+          "area": "País ou confederação"
+        }
+      },
+      "competition_search": {
+        "title": "Pesquisar competição",
+        "description": "Escreva parte do nome ou o código da ESPN. Deixe em branco para voltar.",
+        "data": {
+          "query": "Nome ou código da competição"
+        },
+        "submit": "Pesquisar"
+      },
+      "competition": {
         "title": "Competição",
         "data": {
           "competition_code": "Competição"
@@ -40,11 +82,20 @@
         "data": {
           "selection": "Remover"
         }
+      },
+      "country": {
+        "title": "Clubes",
+        "description": "Escolha o país da liga. Para encontrar outros clubes, use a pesquisa ou escolha uma competição.",
+        "data": {
+          "area": "País"
+        }
       }
     },
     "error": {
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
-      "invalid_id": "Introduza um ID numérico da ESPN."
+      "invalid_id": "Introduza um ID numérico da ESPN.",
+      "invalid_query": "Introduza entre 2 e 80 caracteres.",
+      "no_results": "Sem resultados. Tente outro nome ou outra opção."
     },
     "abort": {
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
@@ -65,12 +116,54 @@
         }
       },
       "select_competition_for_team": {
-        "title": "Competição",
-        "data": {
-          "competition_code": "Competição"
+        "title": "Equipa",
+        "menu_options": {
+          "team_search": "Pesquisar equipa",
+          "clubs": "Clubes",
+          "national_teams": "Seleções nacionais",
+          "by_competition": "Escolher equipa por competição",
+          "follow": "Voltar"
         }
       },
-      "league": {
+      "team_search": {
+        "title": "Pesquisar equipa",
+        "description": "Escreva o nome de um clube ou de uma seleção. Deixe em branco para voltar.",
+        "data": {
+          "query": "Nome da equipa"
+        },
+        "submit": "Pesquisar"
+      },
+      "region": {
+        "title": "Escolha uma região",
+        "menu_options": {
+          "competition_search": "Pesquisar competição",
+          "uefa": "Europa",
+          "conmebol": "América do Sul",
+          "concacaf": "América do Norte, Central e Caraíbas",
+          "caf": "África",
+          "afc": "Ásia",
+          "ofc": "Oceânia",
+          "international": "Internacionais",
+          "all_competitions": "Todas as competições",
+          "follow": "Voltar",
+          "select_competition_for_team": "Voltar"
+        }
+      },
+      "area": {
+        "title": "País ou confederação",
+        "data": {
+          "area": "País ou confederação"
+        }
+      },
+      "competition_search": {
+        "title": "Pesquisar competição",
+        "description": "Escreva parte do nome ou o código da ESPN. Deixe em branco para voltar.",
+        "data": {
+          "query": "Nome ou código da competição"
+        },
+        "submit": "Pesquisar"
+      },
+      "competition": {
         "title": "Competição",
         "data": {
           "competition_code": "Competição"
@@ -112,13 +205,22 @@
         "data": {
           "selection": "Remover"
         }
+      },
+      "country": {
+        "title": "Clubes",
+        "description": "Escolha o país da liga. Para encontrar outros clubes, use a pesquisa ou escolha uma competição.",
+        "data": {
+          "area": "País"
+        }
       }
     },
     "error": {
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
       "invalid_id": "Introduza um ID numérico da ESPN.",
       "select_competition": "Selecione pelo menos uma competição ou ative o modo automático.",
-      "disable_automatic": "Desative o modo automático para acompanhar apenas as competições selecionadas."
+      "disable_automatic": "Desative o modo automático para acompanhar apenas as competições selecionadas.",
+      "invalid_query": "Introduza entre 2 e 80 caracteres.",
+      "no_results": "Sem resultados. Tente outro nome ou outra opção."
     },
     "abort": {
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
@@ -193,7 +295,73 @@
         "por_dot_taca_dot_portugal": "Taça de Portugal",
         "uefa_dot_champions": "Liga dos Campeões",
         "uefa_dot_europa": "Liga Europa",
-        "uefa_dot_europa_dot_conf": "Liga Conferência"
+        "uefa_dot_europa_dot_conf": "Liga Conferência",
+        "por_dot_1_dot_promotion_dot_relegation": "Play-off de acesso à Primeira Liga",
+        "uefa_dot_w_dot_nations": "Liga das Nações Feminina",
+        "uefa_dot_wchampions": "Liga dos Campeões Feminina",
+        "fifa_dot_wwc": "Campeonato do Mundo Feminino",
+        "fifa_dot_cwc": "Mundial de Clubes",
+        "back": "↩ Voltar"
+      }
+    },
+    "area": {
+      "options": {
+        "arg": "Argentina",
+        "aus": "Austrália",
+        "aut": "Áustria",
+        "bel": "Bélgica",
+        "bol": "Bolívia",
+        "bra": "Brasil",
+        "can": "Canadá",
+        "chi": "Chile",
+        "chn": "China",
+        "col": "Colômbia",
+        "crc": "Costa Rica",
+        "cyp": "Chipre",
+        "den": "Dinamarca",
+        "ecu": "Equador",
+        "eng": "Inglaterra",
+        "esp": "Espanha",
+        "fra": "França",
+        "ger": "Alemanha",
+        "gre": "Grécia",
+        "gua": "Guatemala",
+        "hon": "Honduras",
+        "ind": "Índia",
+        "irl": "Irlanda",
+        "ita": "Itália",
+        "jpn": "Japão",
+        "ksa": "Arábia Saudita",
+        "mex": "México",
+        "ned": "Países Baixos",
+        "nor": "Noruega",
+        "nzl": "Nova Zelândia",
+        "par": "Paraguai",
+        "per": "Peru",
+        "por": "Portugal",
+        "rsa": "África do Sul",
+        "rus": "Rússia",
+        "sco": "Escócia",
+        "slv": "El Salvador",
+        "swe": "Suécia",
+        "tur": "Turquia",
+        "uru": "Uruguai",
+        "usa": "Estados Unidos",
+        "ven": "Venezuela",
+        "uefa": "UEFA",
+        "conmebol": "CONMEBOL",
+        "concacaf": "Concacaf",
+        "caf": "CAF",
+        "afc": "AFC",
+        "ofc": "OFC",
+        "back": "↩ Voltar"
+      }
+    },
+    "team": {
+      "options": {
+        "back": "↩ Voltar",
+        "men": "Masculina",
+        "women": "Feminina"
       }
     }
   }
