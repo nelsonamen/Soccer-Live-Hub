@@ -3,6 +3,26 @@
 <!-- The release workflow copies each version into GitHub and Home Assistant.
      Use the two language sections below for new releases. -->
 
+## v5.1.1
+
+<details>
+<summary><strong>Português (Portugal)</strong></summary>
+
+- **Primeira configuração** — O ecrã de boas-vindas sugere **Adicionar a primeira equipa** e explica como o Hub encontra as competições na ESPN. Podes também acompanhar apenas uma competição ou introduzir o ID da equipa. Nada vem pré-selecionado.
+- **Cartão no painel** — Ao concluir a configuração, vês como adicionar o cartão ao painel.
+- **Se já usas o Hub** — Manténs as tuas escolhas e o menu da roda dentada. Não precisas de repetir a configuração.
+
+</details>
+
+<details>
+<summary><strong>English</strong></summary>
+
+- **First setup** — The welcome screen suggests **Add your first team** and explains how the Hub finds competitions on ESPN. You can also follow just a competition or enter a team ID. Nothing is preselected.
+- **Dashboard card** — When setup finishes, you’ll see how to add the card to your dashboard.
+- **Already using the Hub?** Your selections and the settings menu stay the same. You don’t need to repeat setup.
+
+</details>
+
 ## v5.1.0
 
 <details>

@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "follow": {
-        "title": "What would you like to follow?",
+        "title": "Soccer Live Hub",
+        "description": "**Welcome!** Choose a club or national team and the Hub will automatically find its competitions on ESPN.",
         "menu_options": {
-          "select_competition_for_team": "Team",
-          "league": "Competition",
-          "manual_team": "Enter ESPN team ID",
-          "remove": "Remove a team or competition"
+          "select_competition_for_team": "Add your first team",
+          "league": "Follow a competition",
+          "manual_team": "Enter ESPN team ID"
         }
       },
       "select_competition_for_team": {
@@ -101,6 +101,9 @@
       "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
       "no_results": "No results available.",
       "already_configured": "Already configured. Use Configure to manage your selections."
+    },
+    "create_entry": {
+      "default": "Refresh the page. On your dashboard, select **Edit dashboard → Add card → Soccer Live Hub**."
     }
   },
   "options": {

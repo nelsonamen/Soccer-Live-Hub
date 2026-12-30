@@ -1,6 +1,6 @@
 {
   "name": "soccer-live-hub",
-  "version": "5.1.0",
+  "version": "5.1.1",
   "description": "ESPN integration and dashboard card for Home Assistant",
   "main": "webpack.config.js",
   "scripts": {

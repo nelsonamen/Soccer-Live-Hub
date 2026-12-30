@@ -13,17 +13,21 @@ The Hub manages teams, competitions and shared data. The card controls what appe
 
 ## Quick start
 
-1. **Install via HACS (Marketplace).** Download **Soccer Live Hub** and restart Home Assistant.
+1. **Install Soccer Live Hub.** Use the **Marketplace** in Home Assistant 2026.11 or later, or HACS in earlier versions. The Marketplace normally opens setup after the first installation. Restart Home Assistant if prompted.
 
    [![Open Soccer Live Hub in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=nelsonamen&repository=Soccer-Live-Hub&category=integration)
 
-2. **Add the integration.** Choose **Team** to follow a club or national team, or **Competition** to follow a league or cup.
+2. **Choose what to follow.** Select **Add your first team** to find a club or national team. The Hub finds its competitions on ESPN automatically. You can also choose **Follow a competition** without adding a team, or **Enter ESPN team ID**. Nothing is selected in advance.
+
+   If you closed setup, use the button below or go to **Settings → Devices & services → Add integration → Soccer Live Hub**.
 
    [![Add Soccer Live Hub to Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=soccer_live_hub)
 
 3. **Add the card.** Refresh your browser, edit your dashboard and select **Add card → Soccer Live Hub**.
 
 ## Find a team or competition
+
+After setup, open **Configure** (the gear icon) in Soccer Live Hub. The **Team** and **Competition** menus let you add more choices.
 
 - **Team → Search for a team** looks up a club or national team by name on ESPN. Choose the team from the results. Teams with identical names have extra details to tell them apart.
 - **Team → Clubs → Europe → Portugal** lists the Primeira Liga clubs. For other teams, search by name or use **Find a team by competition**.
