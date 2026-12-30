@@ -1,12 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {formatKickoff, formatMatchDateFull, nextDayDelay, formatDateOnly} from '../../src/i18n.js';
+import {formatKickoff, kickoffParts, formatMatchDateFull, nextDayDelay, formatDateOnly} from '../../src/i18n.js';
 import {resolveMatchOutcome,resolveTieOutcome} from '../../src/cards/shared-match-result.js';
 import {matchWindow} from '../../src/cards/shared-standing.js';
 import {livePhase} from '../../src/cards/shared-event-i18n.js';
 import {interruptionLabel} from '../../src/cards/shared-match-status.js';
 
 const zone = 'Europe/Lisbon';
+test('featured match separates local time, relative day and short weekday without guessing unknown times',()=>{
+  const now=Date.parse('2026-12-30T12:00Z');
+  const game={date_iso:'2027-01-10T20:30Z'};
+  assert.deepEqual(kickoffParts(game,'pt',zone,now),{time:'20:30',day:'10/01',weekday:'Dom.'});
+  assert.deepEqual(kickoffParts({...game,time_tbd:true},'en',zone,now),{time:'TBD',day:'10/01',weekday:'Sun'});
+  assert.deepEqual(kickoffParts({},'pt',zone,now),{time:'A def.',day:'',weekday:''});
+  assert.deepEqual(kickoffParts({date_iso:'2027-07-11T23:30Z'},'pt',zone,now),
+    {time:'00:30',day:'12/07',weekday:'Seg.'});
+  assert.deepEqual(kickoffParts(game,'pt',zone,Date.parse('2027-01-09T23:58Z')),
+    {time:'20:30',day:'Amanhã',weekday:''});
+});
+
 const kickoff = (date_iso,now,lang='pt') => formatKickoff({date_iso}, lang, zone, Date.parse(now));
 test('kickoff uses the local date in winter, summer and across the year boundary', () => {
   const match = '2027-01-10T20:30Z';

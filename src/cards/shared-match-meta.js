@@ -1,7 +1,7 @@
 import { html, css } from 'lit';
 import { formatMatchDateFull } from '../i18n.js';
 
-export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = false, timeZone, hideBroadcasts = false } = {}) => {
+export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = false, timeZone } = {}) => {
   if (!match) return html``;
 
   const date = showDate && formatMatchDateFull(match.date_iso || match.date, lang, timeZone, match.time_tbd);
@@ -9,12 +9,6 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = fal
   const venueCity   = match.venue_city && match.venue_city !== 'N/A' ? match.venue_city : '';
   const venueLabel  = venue ? (venueCity ? `${venue}, ${venueCity}` : venue) : '';
   const neutralSite = match.neutral_site || false;
-
-  const rawBroadcasts = hideBroadcasts ? [] : (
-    Array.isArray(match.broadcasts) && match.broadcasts.length
-      ? match.broadcasts
-      : (match.broadcast && match.broadcast !== 'N/A' ? [match.broadcast] : [])
-  );
 
   const attendance  = parseInt(match.attendance, 10);
   const hasAttendance = !isNaN(attendance) && attendance > 0;
@@ -27,16 +21,6 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = fal
   const openLink = (url) => url && /^https?:\/\//i.test(url) && window.open(url, '_blank', 'noopener,noreferrer');
 
   return html`
-    ${rawBroadcasts.length ? html`
-      <div class="smm-broadcast-banner">
-        <svg class="smm-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="2" y="7" width="20" height="13" rx="2"/>
-          <polyline points="17 2 12 7 7 2"/>
-        </svg>
-        <span>${rawBroadcasts.join(' · ')}</span>
-      </div>
-    ` : ''}
-
     ${venueLabel || date ? html`
       <div class="smm-venue-row">
         ${venueLabel ? html`
@@ -94,17 +78,6 @@ export const renderMatchMeta = (match, { lang = 'en', t = k => k, showDate = fal
 };
 
 export const matchMetaStyles = css`
-  .smm-broadcast-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 18px;
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--cl-text);
-    background: transparent;
-    border-bottom: 1px solid var(--cl-divider, rgba(127,127,127,0.15));
-  }
   .smm-venue-row {
     display: flex;
     align-items: center;

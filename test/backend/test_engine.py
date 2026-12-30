@@ -53,6 +53,18 @@ def fixture(key="101", slug="por.1", state="post"):
     }
 
 
+@pytest.mark.parametrize("state", ["pre", "in", "post"])
+def test_match_omits_channels_but_keeps_fixture_data(state):
+    event = fixture(state=state)
+    competition = event["competitions"][0]
+    competition["venue"] = {"fullName": "Estádio do Dragão"}
+    expected = match(event, {"slug": "por.1"})
+    assert expected["venue"] == "Estádio do Dragão" and expected["state"] == state
+    assert "broadcasts" not in expected and "broadcast" not in expected
+    competition["broadcasts"] = [{"names": ["Channel A", "Channel B"]}]
+    assert match(event, {"slug": "por.1"}) == expected
+
+
 def table():
     return {
         "children": [

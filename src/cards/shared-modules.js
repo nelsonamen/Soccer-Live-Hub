@@ -22,7 +22,10 @@ export function standingsOptions(config) {
   return options;
 }
 
+// Older dashboards can store these at card, module, team or competition level.
+export const retiredChannelOptions = ['hide_broadcasts', 'broadcast_entity', 'broadcast', 'broadcasts'];
 const obsolete = [
+  ...retiredChannelOptions,
   'standings_view', 'show_previous_matches', 'show_weather', 'hide_meta',
   'show_form_trend', 'bracket_style', 'show_next_match', 'form_length',
 ];
@@ -61,7 +64,7 @@ function migrate(original, index, config) {
 function compatible(a, b) {
   if (a.mod.type !== b.mod.type || !(a.legacy || b.legacy)) return false;
   const left = a.mod, right = b.mod;
-  if (['team', 'category', 'league_slug', 'season', 'selected_group', 'matches_entity', 'highlight_team', 'broadcast_entity']
+  if (['team', 'category', 'league_slug', 'season', 'selected_group', 'matches_entity', 'highlight_team']
       .some(k => left[k] && right[k] && left[k] !== right[k])) return false;
   if ((left.team || '') !== (right.team || '') || (left.category || '') !== (right.category || '')) return false;
   if ((left.filter_competition || '') !== (right.filter_competition || '')) return false;

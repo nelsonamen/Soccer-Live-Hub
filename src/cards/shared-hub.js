@@ -1,6 +1,6 @@
 // The only source for new cards is the Hub. Never persist entity IDs or fixture
 // payloads in the team list. The legacy reader handles older Lovelace YAML.
-import {normalizeHubConfig, matchCount} from './shared-modules.js';
+import {normalizeHubConfig, matchCount, retiredChannelOptions} from './shared-modules.js';
 import {displayCompetitionName} from './shared-competition.js';
 import {competitionView} from './shared-competition-view.js';
 import {resolveAppearance} from '../skin-config.js';
@@ -189,7 +189,7 @@ export function orderedCompetitions(team, preference) {
   return [...order].map(slug => team.competitions.get(slug)).filter(Boolean);
 }
 
-const games = ['previous_count','upcoming_count','hide_broadcasts','broadcast_entity','broadcast',
+const games = ['previous_count','upcoming_count',
   'score_size','compact','hide_header','show_event_toasts','supplementary_entities','enrichment_entity','auto_enrichment'];
 const tables = ['highlight','show_form','show_goals_for','selected_group','zone_config','zone_preset','initial_view'];
 const pick = (obj,keys) => Object.fromEntries(keys.filter(k=>obj[k] != null).map(k=>[k,obj[k]]));
@@ -221,6 +221,7 @@ function legacySlug(hub, team, mod) {
 export function teamConfig(input, hub) {
   const {layout, modules, teams, card_type, ...config} = input || {};
   config.appearance = resolveAppearance(config);
+  for (const key of retiredChannelOptions) delete config[key];
   for (const key of Object.keys(config)) if (key.startsWith('_preview')) delete config[key];
   const chosen = new Map();
   for (const raw of Array.isArray(teams) ? teams : []) {
@@ -229,6 +230,8 @@ export function teamConfig(input, hub) {
     const id = String(item.id);
     if (chosen.has(id)) continue;
     const pref = {...item,id};
+    for (const key of retiredChannelOptions) delete pref[key];
+    clearOverrides(pref,retiredChannelOptions);
     for (const dir of ['previous','upcoming']) {
       if (pref[dir+'_count'] != null) pref[dir+'_count'] = matchCount(pref,dir);
     }
@@ -267,7 +270,6 @@ export function teamConfig(input, hub) {
     if (slug && !pref.competitions?.includes(slug)) pref.competitions = [...(pref.competitions || []),slug];
     const fields = pick(mod,mod.type === 'team' ? games : tables);
     if (mod.type === 'team') {
-      fields.hide_broadcasts ??= false;
       fields.previous_count = matchCount(mod,'previous');
       fields.upcoming_count = matchCount(mod,'upcoming');
     } else {
@@ -297,18 +299,21 @@ export function teamConfig(input, hub) {
   return {...config,teams:[...chosen.values()]};
 }
 
+function clearOverrides(pref, keys) {
+  if (!pref.overrides) return;
+  const overrides = {};
+  for (const [slug,options] of Object.entries(pref.overrides)) {
+    const rest = {...options};
+    for (const key of keys) delete rest[key];
+    if (Object.keys(rest).length) overrides[slug] = rest;
+  }
+  if (Object.keys(overrides).length) pref.overrides = overrides;
+  else delete pref.overrides;
+}
+
 export function setPreference(pref, key, value) {
   const updated = {...pref,[key]:value};
-  if (pref.overrides) {
-    const overrides = {};
-    for (const [slug,options] of Object.entries(pref.overrides)) {
-      const rest = {...options};
-      delete rest[key];
-      if (Object.keys(rest).length) overrides[slug] = rest;
-    }
-    if (Object.keys(overrides).length) updated.overrides = overrides;
-    else delete updated.overrides;
-  }
+  clearOverrides(updated,[key]);
   return updated;
 }
 

@@ -177,8 +177,6 @@ async def competition(
             for field in ("league_logo", "league_abbrev"):
                 if item.get(field) == common[field]:
                     item.pop(field, None)
-            if not item.get("broadcasts"):
-                item.pop("broadcasts", None)
             events[item["event_id"]] = item
     finished = False
     prior_matches = previous.get("matches", []) if same_edition else []

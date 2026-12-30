@@ -52,7 +52,7 @@ Expand a team to edit its three tabs.
 
 | Tab | What you can change |
 | --- | --- |
-| **Matches** | Show or hide matches, choose 0–5 previous and upcoming fixtures independently (5 each by default) and hide TV channels. |
+| **Matches** | Show or hide matches and choose how many previous and upcoming fixtures to show. Each list can show 0–5 matches and defaults to 5. |
 | **Standings** | Highlight your team, show recent form and display goals per team. Choose a group when the competition has several. |
 | **Competitions** | Reorder the competitions supplied by the Hub. Tables and knockout rounds appear automatically when available. |
 
@@ -68,7 +68,11 @@ Use a combined FC Porto and Portugal card on the living room dashboard and a Por
 
 ## On the dashboard
 
-Select a fixture to see available lineups, events and statistics. Open the calendar to see the competition schedule. Select a team in the standings for its recent form and fixtures.
+**Next match** shows the kickoff time between the team badges in your Home Assistant time zone. The line below shows **Today**, **Tomorrow** or the weekday and date. During a live match, you see the score and match minute. At half-time, a yellow **HALFTIME** label replaces the minute.
+
+Tap anywhere on the fixture to open **Match details**. Each team’s position and points appear below its name when standings are available. You can also see available lineups, events and statistics.
+
+Open the calendar to see the competition schedule. Select a team in the standings for its recent form and fixtures.
 
 <p align="center">
   <img src="docs/images/matches.png" width="300" alt="FC Porto match results, next opponent, kickoff time and upcoming fixtures">

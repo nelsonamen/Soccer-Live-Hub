@@ -3,6 +3,7 @@ import { localizeTeamName } from './shared-localization.js';
 import { displayCompetitionName } from './shared-competition.js';
 import { resolveRoundInfo } from './Bracket/bracket-model.js';
 import { matchCrests, matchRow } from './shared-match-row.js';
+import { standingText } from './shared-standing.js';
 import { historicalH2H } from './shared-archive-model.js';
 import { css, html } from 'lit';
 import { t, dateFormatter, formatMatchDate, formatDateOnly, parseMatchDate, resolveLang } from '../i18n.js';
@@ -24,6 +25,7 @@ const popupStyles = css`
   .popup-score-row { display: flex; justify-content: center; align-items: flex-start; gap: 14px; margin-bottom: 24px; }
   .popup-team-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .popup-team-name { font-size: 12px; font-weight: 700; text-align: center; color: var(--cl-text, #f8fafc); line-height: 1.25; word-break: break-word; }
+  .popup-standing { font-size: 12px; line-height: 1.25; color: var(--cl-text-2); font-variant-numeric: tabular-nums; text-align: center; overflow-wrap: anywhere; }
   .popup-logo { width: 72px; height: 72px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.4)); }
   .popup-score-center { flex: 0 0 auto; max-width:42%;overflow-wrap:anywhere; text-align: center; padding-top: 14px; }
   .popup-score { font-size: 42px; font-weight: 900; letter-spacing: -0.04em; line-height: 1; }
@@ -211,6 +213,14 @@ export class MatchDialog {
     const logo = url => url && url !== 'N/A' ? html`
       <img class="popup-logo" src=${url} alt="" @error=${e => { e.target.style.display = 'none'; }}
            @load=${e => { e.target.style.display = ''; }}>` : '';
+    const team = side => {
+      const standing = isFt ? '' : standingText(m,side,translate,this.lang);
+      return html`<div class="popup-team-col">
+        ${logo(m[side + '_logo'])}
+        <div class="popup-team-name">${localizeTeamName(m[side + '_team'],this.lang)}</div>
+        ${standing ? html`<div class="popup-standing">${standing}</div>` : ''}
+      </div>`;
+    };
     const competition = displayCompetitionName(m.league_name || this.source?.league_name || '', this.lang);
     const phase = resolveRoundInfo(m.season_info || m.round || '');
     const subtitle = [competition, phase.key ? translate(phase.key, phase.vars) : ''].filter(Boolean).join(' · ');
@@ -232,18 +242,12 @@ export class MatchDialog {
       ${subtitle ? html`<div class="slh-game-info">${subtitle}</div>` : ''}
       ${this._renderLegs()}
       <div class="popup-score-row">
-        <div class="popup-team-col">
-          ${logo(m.home_logo)}
-          <div class="popup-team-name">${localizeTeamName(m.home_team,this.lang)}</div>
-        </div>
+        ${team('home')}
         <div class="popup-score-center">
           <div class="popup-score">${outcome.isPending || outcome.isPostponed ? this._t('match.vs') : html`${scoreText(m.home_score, '-')}<span class="popup-score-sep"> - </span>${scoreText(m.away_score, '-')}`}</div>
           ${clock ? html`<div class="popup-clock">${clock}</div>` : ''}
         </div>
-        <div class="popup-team-col">
-          ${logo(m.away_logo)}
-          <div class="popup-team-name">${localizeTeamName(m.away_team,this.lang)}</div>
-        </div>
+        ${team('away')}
       </div>
       ${isFt && date ? html`<div class="slh-game-info">${date}</div>` : ''}
       ${details}

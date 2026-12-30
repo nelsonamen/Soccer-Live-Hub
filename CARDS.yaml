@@ -13,7 +13,6 @@ teams:
     show_matches: true
     previous_count: 2
     upcoming_count: 2
-    hide_broadcasts: false
     highlight: true
     show_form: true
     show_goals_for: false
@@ -29,7 +28,6 @@ teams:
   - id: "482"
     previous_count: 0
     upcoming_count: 3
-    hide_broadcasts: true
 ---
 # Standings and knockout rounds only. Other top_line options are theme and team.
 type: custom:soccer-live-hub

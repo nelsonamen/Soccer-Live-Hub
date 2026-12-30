@@ -52,7 +52,7 @@ Expande uma equipa para acederes aos três separadores.
 
 | Separador | O que podes alterar |
 | --- | --- |
-| **Jogos** | Mostrar ou ocultar jogos, escolher de 0 a 5 jogos anteriores e de 0 a 5 próximos jogos (5 de cada por predefinição) e ocultar canais de TV. |
+| **Jogos** | Mostrar ou ocultar jogos e escolher quantos jogos anteriores e próximos apresentar. Cada lista permite escolher entre 0 e 5 jogos, com 5 por predefinição. |
 | **Classificação** | Destacar a tua equipa, ver a forma recente e mostrar os golos por equipa. Podes escolher um grupo quando a prova tem vários. |
 | **Competições** | Ordenar as provas fornecidas pelo Hub. A classificação e as eliminatórias aparecem automaticamente quando há dados. |
 
@@ -68,7 +68,11 @@ Podes ter um cartão com o FC Porto e Portugal no painel da sala e outro só com
 
 ## No painel
 
-Toca num jogo para veres os alinhamentos, eventos e estatísticas disponíveis. Abre o calendário para consultares os jogos da competição. Na classificação, toca numa equipa para veres a forma recente e os próximos jogos.
+Em **Próximo jogo**, a hora aparece entre os emblemas, no fuso horário do Home Assistant. Por baixo vês **Hoje**, **Amanhã** ou o dia da semana e a data. Em direto, vês o resultado e o minuto de jogo. Ao intervalo, o minuto dá lugar à palavra **INTERVALO** sobre fundo amarelo.
+
+Toca em qualquer ponto do cartão do jogo para abrires os **Detalhes do jogo**. Quando há dados de classificação, a posição e os pontos aparecem por baixo do nome de cada equipa. Também podes consultar os alinhamentos, eventos e estatísticas disponíveis.
+
+Abre o calendário para consultares os jogos da competição. Na classificação, toca numa equipa para veres a forma recente e os próximos jogos.
 
 <p align="center">
   <img src="docs/images/matches-pt-PT.png" width="300" alt="Resultados do FC Porto, próximo adversário, hora de início e jogos seguintes">

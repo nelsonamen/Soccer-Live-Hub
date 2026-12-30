@@ -1,4 +1,4 @@
-import {css, html} from 'lit';
+import {css, html, nothing} from 'lit';
 import {t} from '../i18n.js';
 import {livePhase} from './shared-event-i18n.js';
 
@@ -19,7 +19,7 @@ export function liveIndicator(match, lang, className = '') {
     : extra ? `${t('status.extra_time_short',lang)} · ${minute}` : minute;
   const wide = pause || shootout || extra || !minute;
   return html`<span class="slh-live ${pause ? 'paused' : ''} ${wide ? 'verbose' : ''} ${className}" title=${title}>
-    <i aria-hidden="true"></i>${label}</span>`;
+    ${pause ? nothing : html`<i aria-hidden="true"></i>`}${label}</span>`;
 }
 
 export const liveStyles = css`
@@ -33,12 +33,8 @@ export const liveStyles = css`
     color:#854d0e;background:#fef3c7;text-transform:uppercase;
     padding:3px 6px;border-radius:999px;
   }
-  .slh-live.paused i {
-    width:3px;height:9px;box-sizing:content-box;border-inline:2px solid currentColor;
-    border-radius:0;background:none;
-  }
   @media (prefers-reduced-motion:no-preference) {
-    .slh-live:not(.paused) i {animation:slh-pulse 1.4s ease-in-out infinite}
+    .slh-live i {animation:slh-pulse 1.4s ease-in-out infinite}
     @keyframes slh-pulse {50%{opacity:.35;transform:scale(.75)}}
   }
 `;

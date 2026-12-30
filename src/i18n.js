@@ -303,7 +303,6 @@ const TRANSLATIONS = {
     'tab.lineup': 'Lineup',
 
     // Editor labels
-    'editor.hide_broadcasts': 'Hide broadcasts',
     'skin.appearance': 'Appearance',
     'skin.appearance_dark': 'Dark',
     'skin.appearance_light': 'Light',
@@ -619,7 +618,6 @@ const TRANSLATIONS = {
     'story.xg_dominance': '{team} criou mais perigo ({value} xG).',
     'story.shot_dominance': '{team} dominou as tentativas ({value} remates).',
     'match.review': 'Análise do jogo',
-    'editor.hide_broadcasts': 'Ocultar canais de TV',
     'editor.standings_group': 'Grupo',
     'editor.all_groups': 'Todos',
     'editor.show_goals_per_team': 'Mostrar golos por equipa',
@@ -748,15 +746,26 @@ function localDay({year,month,day}) {
   return Date.UTC(+year, +month - 1, +day) / 86400000;
 }
 
-export function formatKickoff(match, lang, timeZone, now = Date.now()) {
+export function kickoffParts(match, lang, timeZone, now = Date.now()) {
   const date = parseMatchDate(match?.date_iso || match?.date);
-  if (!date) return t('bracket.tbd', lang);
+  if (!date) return {time:t('bracket.tbd',lang), day:'', weekday:''};
   const parts = localDateParts(date, timeZone);
   const distance = localDay(parts) - localDay(localDateParts(now, timeZone));
-  const label = distance === 0 ? t('time.today', lang) :
+  const day = distance === 0 ? t('time.today', lang) :
     distance === 1 ? t('time.tomorrow', lang) : `${parts.day}/${parts.month}`;
+  let weekday = '';
+  if (distance !== 0 && distance !== 1) {
+    // pt-PT's short weekday can be a full word (e.g. "domingo").
+    const name = dateFormatter('weekday',lang,timeZone).format(date);
+    weekday = lang === 'pt' ? name[0].toUpperCase() + name.slice(1,3) + '.' : name;
+  }
   const time = match.time_tbd ? t('bracket.tbd',lang) : dateFormatter('clock',lang,timeZone).format(date);
-  return `${label} · ${time}`;
+  return {time, day, weekday};
+}
+
+export function formatKickoff(match, lang, timeZone, now = Date.now()) {
+  const {day, time} = kickoffParts(match, lang, timeZone, now);
+  return day ? `${day} · ${time}` : time;
 }
 
 // Find the next change of local date to the minute, even across DST. All

@@ -238,7 +238,7 @@ class SoccerLiveCard extends HTMLElement {
         if (mod.type === 'team' && child._hubEntity === resolvedEntity && previous &&
             !mod.auto_enrichment && previous.themes === hass.themes && previous.locale === hass.locale &&
             previous.language === hass.language && previous.config === hass.config &&
-            [resolvedEntity, mod.broadcast_entity, mod.enrichment_entity, ...(mod.supplementary_entities || [])]
+            [resolvedEntity, mod.enrichment_entity, ...(mod.supplementary_entities || [])]
               .every(id => !id || previous.states?.[id] === hass.states?.[id])) continue;
         const modConfig = this._moduleConfig(mod, resolvedEntity);
         // HA may deliver the first state snapshot after setConfig, or rename a sensor.
@@ -291,8 +291,7 @@ class SoccerLiveCard extends HTMLElement {
     if (signature === this._bindings) return false;
     this._bindings = signature;
     this._visibleModules = modules;
-    this._usesExtraSources = modules.some(m=>m.auto_enrichment || m.enrichment_entity ||
-      m.broadcast_entity || m.supplementary_entities?.length);
+    this._usesExtraSources = modules.some(m=>m.auto_enrichment || m.enrichment_entity || m.supplementary_entities?.length);
     const ids = new Set(modules.map(m=>m.id));
     if (this._calendarModule) {
       const current = modules.find(m=>m.id===this._calendarModule.id);

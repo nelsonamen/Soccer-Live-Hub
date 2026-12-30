@@ -140,6 +140,7 @@ function mergeObject(primary, secondary, path, provenance, conflicts, secondaryP
   if (!secondary || typeof secondary !== 'object' || Array.isArray(secondary)) return primary;
   const merged = { ...primary };
   for (const [key, secondaryValue] of Object.entries(secondary)) {
+    if (key === 'broadcast' || key === 'broadcasts') continue;
     const fieldPath = path ? `${path}.${key}` : key;
     const primaryValue = merged[key];
     if (!present(primaryValue) && present(secondaryValue)) {
@@ -212,7 +213,7 @@ export function blendMatch(primary, secondary, primaryProvider = 'primary', seco
 }
 
 const SOURCE_SECTIONS = {
-  schedule: ['date', 'date_iso', 'venue', 'competition_name', 'league_name', 'broadcasts'],
+  schedule: ['date', 'date_iso', 'venue', 'competition_name', 'league_name'],
   preview: ['head_to_head', 'prediction', 'odds', 'injuries_home', 'injuries_away'],
   lineup: ['lineup_home', 'lineup_away', 'formation_home', 'formation_away'],
   timeline: ['key_events', 'match_details'],
@@ -335,7 +336,6 @@ export function blendHassSources(hass, config) {
   const primaryId = config?.entity;
   const primary = hass?.states?.[primaryId];
 
-  // 1. Supplementary / Enrichment blending
   const configured = [
     config?.enrichment_entity,
     ...(Array.isArray(config?.supplementary_entities) ? config.supplementary_entities : []),
@@ -349,7 +349,7 @@ export function blendHassSources(hass, config) {
 
   // Native standings and calendars already expose normalized event fields.
   // Keep the original attribute object stable on unrelated HA updates.
-  if (!secondaryIds.length && !config?.broadcast && !config?.broadcast_entity &&
+  if (!secondaryIds.length &&
       primary?.attributes?.hub_domain === 'soccer_live_hub' &&
       ['standings','match_day'].includes(primary.attributes.sensor_type)) return hass;
 
@@ -372,25 +372,6 @@ export function blendHassSources(hass, config) {
       (current, id) => blendAttributes(current, hass.states[id].attributes),
       attributes,
     );
-  }
-
-  // 2. Broadcast patching
-  const broadcastEntity = config?.broadcast_entity;
-  const broadcastVal = (broadcastEntity && hass?.states?.[broadcastEntity])
-    ? (['unavailable', 'unknown'].includes(hass.states[broadcastEntity].state) ? '' : hass.states[broadcastEntity].state)
-    : config?.broadcast;
-
-  if (broadcastVal && attributes) {
-    attributes = { ...attributes, broadcast: broadcastVal, broadcasts: [broadcastVal] };
-    if (attributes.next_match && typeof attributes.next_match === 'object') {
-      attributes.next_match = { ...attributes.next_match, broadcast: broadcastVal, broadcasts: [broadcastVal] };
-    }
-    if (Array.isArray(attributes.upcoming_matches)) {
-      attributes.upcoming_matches = attributes.upcoming_matches.map(m => m ? { ...m, broadcast: broadcastVal, broadcasts: [broadcastVal] } : m);
-    }
-    if (Array.isArray(attributes.matches)) {
-      attributes.matches = attributes.matches.map(m => m ? { ...m, broadcast: broadcastVal, broadcasts: [broadcastVal] } : m);
-    }
   }
 
   if (!hass?.states || !primaryId || !primary) return hass;

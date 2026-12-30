@@ -205,7 +205,7 @@ export class SoccerLiveCardEditor extends LitElement {
             <select data-key=${dir+'_count'} @change=${e=>this.change(pref,dir+'_count',Number(e.target.value))}>
               ${[0,1,2,3,4,5].map(n=>html`<option .selected=${(pref[dir+'_count']??5)===n} value=${n}>${n}</option>`)}
             </select></label>`)}
-          ${toggle('hide_broadcasts','editor.hide_broadcasts',false)}`}
+        `}
       `:this.tab==='standings'?html`
         ${toggle('highlight','hub.highlight')}
         ${toggle('show_form','hub.form')}
@@ -238,7 +238,7 @@ export class SoccerLiveCardEditor extends LitElement {
           </div>`;
         })}
       `}
-      ${Object.values(pref.overrides || {}).some(opts=>Object.keys(opts).some(k=>['previous_count','upcoming_count','hide_broadcasts','highlight','show_form','show_goals_for'].includes(k)))?
+      ${Object.values(pref.overrides || {}).some(opts=>Object.keys(opts).some(k=>['previous_count','upcoming_count','highlight','show_form','show_goals_for'].includes(k)))?
         html`<small class="note">${this._t('editor.overrides')}</small>`:nothing}
     </div>`;
   }

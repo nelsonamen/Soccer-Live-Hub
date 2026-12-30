@@ -3,6 +3,28 @@
 <!-- The release workflow copies each version into GitHub and Home Assistant.
      Use the two language sections below for new releases. -->
 
+## v5.2.0
+
+<details>
+<summary><strong>Português (Portugal)</strong></summary>
+
+- **Próximo jogo** — A hora e a data aparecem entre os emblemas. Em direto, vês o resultado e o minuto de jogo. Ao intervalo, aparece apenas o texto **INTERVALO** sobre fundo amarelo. Toca em qualquer ponto do cartão para abrires os detalhes.
+- **Detalhes do jogo** — Antes e durante o jogo, a posição e os pontos aparecem por baixo do nome de cada equipa quando há dados de classificação.
+- **Canais de TV** — Removemos os canais do cartão e as opções de TV do editor. Os sensores do Hub deixam de incluir o campo `broadcasts` nos dados dos jogos. Se usas este campo em modelos ou automatizações, revê essas referências.
+- **Cartões existentes** — O cartão ignora as antigas opções de TV. Ao guardares uma alteração no editor, essas opções são removidas. As equipas, as competições e os limites de jogos mantêm-se.
+
+</details>
+
+<details>
+<summary><strong>English</strong></summary>
+
+- **Next match** — The kickoff time and date appear between the team badges. During a live match, you see the score and match minute. At half-time, a yellow **HALFTIME** label replaces the minute and live indicator. Tap anywhere on the fixture to open its details.
+- **Match details** — Before and during the match, each team’s position and points appear below its name when standings are available.
+- **TV channels** — We removed TV channels from the card and TV settings from the editor. Hub sensors now omit the `broadcasts` field from match data. If your templates or automations use this field, review those references.
+- **Existing cards** — The card ignores old TV settings and removes them when you save a change in the editor. Your teams, competitions and match limits stay the same.
+
+</details>
+
 ## v5.1.1
 
 <details>
