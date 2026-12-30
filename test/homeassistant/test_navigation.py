@@ -8,6 +8,7 @@ pytest.importorskip("homeassistant")
 
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.soccer_live_hub.api import TeamChoice, Unavailable
@@ -46,8 +47,64 @@ async def start(hass):
     result = await flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
+    assert result["step_id"] == "follow"
     assert result["menu_options"] == [TEAM, "league", "manual_team"]
     return flow, result["flow_id"]
+
+
+@pytest.mark.parametrize("language", ["en", "pt"])
+@pytest.mark.asyncio
+async def test_first_setup_guidance_is_separate_from_options(
+    hass, enable_custom_integrations, client, language
+):
+    """Use HA's menus and success screen without introducing a welcome step."""
+    hass.config.language = language
+    flow, uid = await start(hass)
+    await flow.async_configure(uid, {"next_step_id": TEAM})
+    welcome = await flow.async_configure(uid, {"next_step_id": "follow"})
+    assert welcome["menu_options"] == [TEAM, "league", "manual_team"]
+    assert not hass.config_entries.async_entries(DOMAIN)
+    client.catalog.assert_not_awaited()
+    client.teams.assert_not_awaited()
+    client.search_teams.assert_not_awaited()
+
+    texts = await async_get_translations(hass, language, "config", [DOMAIN])
+    prefix = f"component.{DOMAIN}.config"
+    menu = f"{prefix}.step.{welcome['step_id']}"
+    assert "Soccer Live Hub" in texts[f"{menu}.title"]
+    assert "ESPN" in texts[f"{menu}.description"]
+    pt = language == "pt"
+    assert texts[f"{menu}.menu_options.{TEAM}"] == (
+        "Adicionar a primeira equipa" if pt else "Add your first team"
+    )
+    assert texts[f"{menu}.menu_options.league"] == (
+        "Acompanhar uma competição" if pt else "Follow a competition"
+    )
+    assert "ESPN" in texts[f"{menu}.menu_options.manual_team"]
+
+    manual = await flow.async_configure(uid, {"next_step_id": "manual_team"})
+    assert manual["step_id"] == "manual_team"
+    client.schedule = AsyncMock(return_value={"team": {"displayName": "Benfica"}})
+    result = await flow.async_configure(uid, {"manual_team_id": BENFICA["id"]})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    entry = result["result"]
+    assert entry.options == {
+        "teams": [dict(BENFICA, slug="", label="")],
+        "leagues": [],
+    }
+    hint = texts[f"{prefix}.create_entry.{result.get('description') or 'default'}"]
+    assert ("Adicionar cartão" if pt else "Add card") in hint
+    assert "Soccer Live Hub" in hint
+    await hass.async_block_till_done()
+
+    options_flow = hass.config_entries.options
+    settings = await options_flow.async_init(entry.entry_id)
+    assert "manage_team" in settings["menu_options"]
+    texts = await async_get_translations(hass, language, "options", [DOMAIN])
+    menu = f"component.{DOMAIN}.options.step.{settings['step_id']}"
+    assert texts[f"{menu}.menu_options.{TEAM}"] == ("Equipa" if pt else "Team")
+    options_flow.async_abort(settings["flow_id"])
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.mark.asyncio

@@ -13,17 +13,21 @@ O Hub gere as equipas, as competições e os dados partilhados. O cartão define
 
 ## Instalação
 
-1. **Instala pelo HACS (Marketplace).** Descarrega o **Soccer Live Hub** e reinicia o Home Assistant.
+1. **Instala o Soccer Live Hub.** Usa o **Marketplace** no Home Assistant 2026.11 ou posterior, ou o HACS nas versões anteriores. O Marketplace abre normalmente a configuração após a primeira instalação. Reinicia o Home Assistant se te for pedido.
 
    [![Abrir o Soccer Live Hub no Marketplace do Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=nelsonamen&repository=Soccer-Live-Hub&category=integration)
 
-2. **Adiciona a integração.** Escolhe **Equipa** para acompanhar um clube ou uma seleção, ou **Competição** para seguir uma liga ou taça.
+2. **Escolhe o que acompanhar.** Seleciona **Adicionar a primeira equipa** para procurar um clube ou uma seleção. O Hub identifica automaticamente as competições da equipa na ESPN. Também podes escolher **Acompanhar uma competição** sem adicionar uma equipa ou **Introduzir ID da equipa na ESPN**. Nada vem pré-selecionado.
+
+   Se fechaste a configuração, usa o botão abaixo ou acede a **Definições → Dispositivos e serviços → Adicionar integração → Soccer Live Hub**.
 
    [![Adicionar o Soccer Live Hub ao Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=soccer_live_hub)
 
 3. **Adiciona o cartão.** Atualiza a página, edita o painel e escolhe **Adicionar cartão → Soccer Live Hub**.
 
 ## Encontrar uma equipa ou competição
+
+Após a configuração inicial, abre **Configurar** (a roda dentada) no Soccer Live Hub. Nos menus **Equipa** e **Competição** podes adicionar mais equipas e provas.
 
 - **Equipa → Pesquisar equipa** procura um clube ou uma seleção pelo nome na ESPN. Confirma a equipa na lista de resultados. Equipas com o mesmo nome aparecem com uma indicação adicional.
 - **Equipa → Clubes → Europa → Portugal** mostra os clubes da Primeira Liga. Para outras equipas, usa a pesquisa ou **Escolher equipa por competição**.

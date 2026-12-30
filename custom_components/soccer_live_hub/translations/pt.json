@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "follow": {
-        "title": "O que pretende acompanhar?",
+        "title": "Bem-vindo ao Soccer Live Hub",
+        "description": "Ao escolher um clube ou uma seleção, o Hub identifica automaticamente as competições da equipa na ESPN.",
         "menu_options": {
-          "select_competition_for_team": "Equipa",
-          "league": "Competição",
-          "manual_team": "Introduzir ID da equipa na ESPN",
-          "remove": "Remover equipa ou competição"
+          "select_competition_for_team": "Adicionar a primeira equipa",
+          "league": "Acompanhar uma competição",
+          "manual_team": "Introduzir ID da equipa na ESPN"
         }
       },
       "select_competition_for_team": {
@@ -101,6 +101,9 @@
       "cannot_connect": "Não foi possível obter dados da ESPN. Tente novamente mais tarde.",
       "no_results": "Sem resultados disponíveis.",
       "already_configured": "Já configurado. Utilize Configurar para gerir as suas escolhas."
+    },
+    "create_entry": {
+      "default": "Atualize a página e, no seu painel, escolha **Editar painel → Adicionar cartão → Soccer Live Hub**."
     }
   },
   "options": {
