@@ -30,7 +30,9 @@ The Hub manages teams, competitions and shared data. The card controls what appe
 - **Team → National teams → Europe** distinguishes the men's and women's teams. Regional lists depend on which competitions ESPN covers.
 - **Competition** lets you search by name or ESPN code, browse by region or open **All competitions**. Under **Europe**, choose **Portugal** for domestic competitions or **UEFA** for European ones.
 
-Competition search uses the Hub catalogue. Team search sends the name to ESPN when you select **Search**. To go back, leave the search blank or choose **Back** from a list.
+Competition search uses the Hub catalogue and ignores accents. For example, try **Champions League**, **Liga dos Campeoes** or the exact ESPN code `uefa.champions`.
+
+Team search sends the name to ESPN when you select **Search**. To go back, leave the search blank or choose **Back** from a list.
 
 ## Choose competitions by team
 

@@ -3,6 +3,28 @@
 <!-- The release workflow copies each version into GitHub and Home Assistant.
      Use the two language sections below for new releases. -->
 
+## v5.1.0
+
+<details>
+<summary><strong>Português (Portugal)</strong></summary>
+
+- **Equipas** — Pesquisa um clube ou uma seleção pelo nome na ESPN. Também podes escolher um clube por região e país, procurar uma seleção por região ou encontrar uma equipa pela competição em que participa.
+- **Competições** — Pesquisa por nome ou código da ESPN, com ou sem acentos. Por exemplo, procura «Liga dos Campeões», «Champions League» ou `uefa.champions`. Também podes escolher um país ou uma confederação, consultar as provas internacionais ou abrir a lista completa.
+- **Listas regionais** — As listas dão prioridade às principais ligas e dependem da cobertura da ESPN. Se não encontrares a tua equipa, usa a pesquisa, a escolha por competição ou o ID da ESPN.
+- **Após a atualização** — As tuas equipas, sensores e cartões mantêm-se. Cada equipa conserva a configuração que escolheste, seja a descoberta automática de competições ou a seleção manual.
+
+</details>
+
+<details>
+<summary><strong>English</strong></summary>
+
+- **Teams** — Search ESPN for a club or national team by name. You can also browse clubs by region and country, browse national teams by region or find a team through a competition it plays in.
+- **Competitions** — Search by name or ESPN code, with or without accents. For example, try “Champions League”, “Liga dos Campeões” or `uefa.champions`. You can also browse by country or confederation, explore international competitions or open the full list.
+- **Regional lists** — The lists prioritise the main leagues and depend on ESPN coverage. If your team is missing, use the search, find it by competition or enter its ESPN ID.
+- **After updating** — Your teams, sensors and cards stay in place. Each team keeps your choice of automatic competition discovery or manual selection.
+
+</details>
+
 ## v5.0.0
 
 <details>

@@ -30,7 +30,9 @@ O Hub gere as equipas, as competições e os dados partilhados. O cartão define
 - **Equipa → Seleções nacionais → Europa** permite distinguir a seleção masculina da feminina. As listas regionais dependem das provas que a ESPN disponibiliza.
 - **Competição** permite pesquisar por nome ou código da ESPN, navegar por região ou abrir **Todas as competições**. Em **Europa**, escolhe **Portugal** para as provas nacionais ou **UEFA** para as europeias.
 
-A pesquisa de competições usa o catálogo do Hub. A pesquisa de equipas envia o nome à ESPN quando carregas em **Pesquisar**. Para voltar atrás, deixa a pesquisa em branco ou escolhe **Voltar** na lista.
+A pesquisa de competições usa o catálogo do Hub e aceita nomes sem acentos. Por exemplo, experimenta **Liga dos Campeoes**, **Champions League** ou o código exato da ESPN `uefa.champions`.
+
+A pesquisa de equipas envia o nome à ESPN quando carregas em **Pesquisar**. Para voltar atrás, deixa a pesquisa em branco ou escolhe **Voltar** na lista.
 
 ## Competições por equipa
 
