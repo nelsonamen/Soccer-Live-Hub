@@ -17,7 +17,7 @@ O Hub gere as equipas, as competições e os dados partilhados. O cartão define
 
    [![Abrir o Soccer Live Hub no Marketplace do Home Assistant](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=nelsonamen&repository=Soccer-Live-Hub&category=integration)
 
-2. **Escolhe o que acompanhar.** Seleciona **Adicionar a primeira equipa** para procurar um clube ou uma seleção. O Hub identifica automaticamente as competições da equipa na ESPN. Também podes escolher **Acompanhar uma competição** sem adicionar uma equipa ou **Introduzir ID da equipa na ESPN**. Nada vem pré-selecionado.
+2. **Escolhe o que acompanhar.** Seleciona **Adicionar a primeira equipa** para procurar um clube ou uma seleção. O Hub identifica automaticamente as competições da equipa na ESPN. Também podes selecionar **Seguir uma competição** sem adicionar uma equipa ou escolher **Usar ID da equipa na ESPN**. Nada vem pré-selecionado.
 
    Se fechaste a configuração, usa o botão abaixo ou acede a **Definições → Dispositivos e serviços → Adicionar integração → Soccer Live Hub**.
 

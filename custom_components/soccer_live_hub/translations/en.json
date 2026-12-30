@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "follow": {
-        "title": "Welcome to Soccer Live Hub",
-        "description": "Choose a club or national team and the Hub will automatically find its competitions on ESPN.",
+        "title": "Soccer Live Hub",
+        "description": "**Welcome!** Choose a club or national team and the Hub will automatically find its competitions on ESPN.",
         "menu_options": {
           "select_competition_for_team": "Add your first team",
           "league": "Follow a competition",

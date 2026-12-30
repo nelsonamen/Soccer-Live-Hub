@@ -2,12 +2,12 @@
   "config": {
     "step": {
       "follow": {
-        "title": "Bem-vindo ao Soccer Live Hub",
-        "description": "Ao escolher um clube ou uma seleção, o Hub identifica automaticamente as competições da equipa na ESPN.",
+        "title": "Soccer Live Hub",
+        "description": "**Bem-vindo!** Escolha um clube ou uma seleção. O Hub identifica automaticamente as competições da equipa na ESPN.",
         "menu_options": {
           "select_competition_for_team": "Adicionar a primeira equipa",
-          "league": "Acompanhar uma competição",
-          "manual_team": "Introduzir ID da equipa na ESPN"
+          "league": "Seguir uma competição",
+          "manual_team": "Usar ID da equipa na ESPN"
         }
       },
       "select_competition_for_team": {

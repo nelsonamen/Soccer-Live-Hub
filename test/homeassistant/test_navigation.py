@@ -72,13 +72,14 @@ async def test_first_setup_guidance_is_separate_from_options(
     prefix = f"component.{DOMAIN}.config"
     menu = f"{prefix}.step.{welcome['step_id']}"
     assert "Soccer Live Hub" in texts[f"{menu}.title"]
-    assert "ESPN" in texts[f"{menu}.description"]
     pt = language == "pt"
+    assert ("Bem-vindo" if pt else "Welcome") in texts[f"{menu}.description"]
+    assert "ESPN" in texts[f"{menu}.description"]
     assert texts[f"{menu}.menu_options.{TEAM}"] == (
         "Adicionar a primeira equipa" if pt else "Add your first team"
     )
     assert texts[f"{menu}.menu_options.league"] == (
-        "Acompanhar uma competição" if pt else "Follow a competition"
+        "Seguir uma competição" if pt else "Follow a competition"
     )
     assert "ESPN" in texts[f"{menu}.menu_options.manual_team"]
 
