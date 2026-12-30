@@ -47,6 +47,15 @@ test('empty standings sensor borrows only a unique same-entry calendar for head-
 });
 
 const t = k => ({ 'team.pts': 'pts' }[k] || k);
+test('match details localize rank, preserve zero points and skip missing standings',()=>{
+  assert.equal(standingText({home_rank:5,home_points:27},'home',t,'pt'),'5.º · 27 pts');
+  assert.equal(standingText({away_rank:'1',away_points:0},'away',t,'en'),'#1 · 0 pts');
+  assert.equal(standingText({away_rank:'3',away_points:'N/A'},'away',t,'pt'),'3.º');
+  for (const rank of [null,undefined,0,'N/A','']) {
+    assert.equal(standingText({home_rank:rank,home_points:12},'home',t,'pt'),'');
+  }
+});
+
 
 test('standingText: structured rank + points', () => {
   assert.equal(standingText({ home_rank: 3, home_points: 45 }, 'home', t), '#3 · 45 pts');

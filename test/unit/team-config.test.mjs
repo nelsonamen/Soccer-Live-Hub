@@ -41,12 +41,33 @@ test('migrating mixed preferences twice retains order, counts, defaults and per-
   assert.equal(list.length,8);
   assert.equal(new Set(list.map(m=>m.id)).size,8);
   const [cup,ct,liga,lt]=list;
-  assert.deepEqual([cup.league_slug,cup.previous_count,cup.hide_broadcasts,ct.highlight,ct.selected_group],['cup',2,true,false,'G']);
-  assert.deepEqual([liga.previous_count,liga.upcoming_count,liga.hide_broadcasts,lt.highlight,lt.show_goals_for,lt.selected_group],[5,0,false,true,false,undefined]);
+  assert.deepEqual([cup.league_slug,cup.previous_count,ct.highlight,ct.selected_group],['cup',2,false,'G']);
+  assert.deepEqual([liga.previous_count,liga.upcoming_count,lt.highlight,lt.show_goals_for,lt.selected_group],[5,0,true,false,undefined]);
+  assert.ok(list.every(m=>!('hide_broadcasts' in m)));
   const next=setPreference(c.teams[0],'previous_count',1);
   assert.equal(next.overrides.liga.upcoming_count,0);
   assert.ok(!('previous_count' in next.overrides.liga));
   assert.equal(generatedModules({teams:[next]},hub)[2].previous_count,1);
+});
+
+test('drop retired TV options without mutating saved teams or other competition settings',()=>{
+  const hub=directory();
+  const old={broadcast:'Channel A',broadcast_entity:'sensor.tv',hide_broadcasts:false};
+  const raw={...old,teams:[
+    {id:'1',...old,previous_count:0,overrides:{liga:old,cup:{...old,upcoming_count:2,highlight:false}}},
+    {id:'2',overrides:{cup:{hide_broadcasts:true}}},
+  ]};
+  const before=structuredClone(raw);
+  const clean=teamConfig(raw,hub);
+  assert.deepEqual(raw,before);
+  assert.deepEqual(clean.teams,[
+    {id:'1',previous_count:0,overrides:{cup:{upcoming_count:2,highlight:false}}},
+    {id:'2'},
+  ]);
+  assert.deepEqual(teamConfig(clean,hub),clean);
+  for (const item of [clean,...generatedModules(clean,hub)]) {
+    for (const key of Object.keys(old)) assert.ok(!(key in item));
+  }
 });
 
 test('IDs survive renaming and a new qualification, new teams stay unselected, removed ones lose all bindings',()=>{

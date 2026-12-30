@@ -26,7 +26,7 @@ const state = attributes => ({attributes:{hub_domain:'soccer_live_hub', config_e
 
 test('upgrade merges old tabs in scope, keeps explicit settings, is immutable and idempotent', () => {
   const modules = [
-    {...base,id:'a',type:'last-match'}, {...base,id:'b',type:'team-form'},
+    {...base,id:'a',type:'last-match',broadcast_entity:'sensor.other_tv'}, {...base,id:'b',type:'team-form'},
     {...base,id:'c',type:'team',title:'Os azuis',show_previous_matches:false,broadcast_entity:'sensor.tv'},
     {...base,id:'d',type:'team-form',category:'Taça'},
     {...base,id:'e',type:'last-match',entity:'sensor.other'},
@@ -38,7 +38,7 @@ test('upgrade merges old tabs in scope, keeps explicit settings, is immutable an
   assert.ok(!('layout' in config));
   assert.deepEqual(config.modules.map(m => m.id), ['c','d','e']);
   assert.deepEqual(config.modules[0], {...base,id:'c',type:'team',title:'Os azuis',previous_count:0,
-    upcoming_count:5,broadcast_entity:'sensor.tv'});
+    upcoming_count:5});
   assert.equal(normalizeHubConfig({card_type:'custom:soccer-live-last-match',entity:'sensor.t'}).modules[0].entity,'sensor.t');
 });
 

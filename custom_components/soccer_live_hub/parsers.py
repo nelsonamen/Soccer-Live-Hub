@@ -71,9 +71,6 @@ def match(event, league):
         "season_info": phase,
         "venue": (comp.get("venue") or {}).get("fullName"),
         "is_friendly": "friendly" in league.get("slug", ""),
-        "broadcasts": [
-            n for b in comp.get("broadcasts", []) for n in b.get("names", [])
-        ],
     }
     for side in ("home", "away"):
         row = sides[side]

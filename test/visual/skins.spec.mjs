@@ -643,7 +643,8 @@ test('on-demand ESPN details survive new HA snapshots for finished and upcoming 
       const entity = 'sensor.test';
       const match = Object.freeze({event_id:'101', state:phase, league_slug:'por.1',
         date_iso:'2026-12-17T20:00Z', date:'2026-12-17T20:00Z', home_team:'FC Porto',
-        away_team:'Arouca', home_score:last ? '2' : '', away_score:last ? '0' : ''});
+        away_team:'Arouca', home_score:last ? '2' : '', away_score:last ? '0' : '',
+        home_rank:1, home_points:46, away_rank:10, away_points:21});
       const attributes = {team_name:'FC Porto', hub_domain:'soccer_live_hub', sensor_type:'team_matches_mixed',
         detail_service:'soccer_live_hub.get_match_details', matches:[match]};
       let calls = 0, reply;
@@ -660,7 +661,7 @@ test('on-demand ESPN details survive new HA snapshots for finished and upcoming 
       update();
       await card.updateComplete;
       await card.updateComplete;
-      card.shadowRoot.querySelector(last ? '.fixture' : '.info-btn').click();
+      card.shadowRoot.querySelector(last ? '.fixture' : 'button.featured').click();
       await card.updateComplete;
       update();
       await card.updateComplete;
@@ -696,6 +697,9 @@ test('on-demand ESPN details survive new HA snapshots for finished and upcoming 
     expect(report.text).toContain('Árbitro');
     expect(report.text).not.toContain('A carregar');
   }
+  expect(result[0].text).not.toContain('1.º · 46 pts');
+  expect(result[1].text).toContain('1.º · 46 pts');
+  expect(result[1].text).toContain('10.º · 21 pts');
   expect(result[0].stats).toBe(3);
   expect(result[0].bars).toBe(2);
   expect(result[0].text).toContain('Scorer Test');
@@ -722,7 +726,7 @@ test('a successful empty ESPN summary shows the same message in both sheets', as
         detail_service:'soccer_live_hub.get_match_details'}}}};
       await card.updateComplete;
       await card.updateComplete;
-      card.shadowRoot.querySelector(last ? '.fixture' : '.info-btn').click();
+      card.shadowRoot.querySelector(last ? '.fixture' : 'button.featured').click();
       await card.updateComplete;
       result.push(document.querySelector('dialog[open] .lmp-empty-info')?.innerText);
       card.remove();
@@ -808,7 +812,7 @@ test('Hub resolves team sensors after configuration in both legacy layouts', asy
   });
   const teams = page.locator('#target soccer-live-team');
   await expect(teams).toHaveCount(2);
-  for (const team of await teams.all()) await expect(team.locator('ha-card.featured')).toContainText('Nacional');
+  for (const team of await teams.all()) await expect(team.locator('button.featured')).toContainText('Nacional');
   expect(errors).toEqual([]);
 });
 
@@ -872,6 +876,7 @@ test('standings open an untracked team and nested match without losing the list 
         m.state === 'in' ? {...m,status:'STATUS_HALFTIME',clock:"45'+1'"} : m)}}}};
   });
   await expect(sheet.locator('.fixture .paused')).toHaveText('Intervalo');
+  await expect(sheet.locator('.fixture .paused i')).toHaveCount(0);
   expect(await sheet.locator('.fixture .paused').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.evaluate(()=>window.refreshTable());
   await expect(sheet.locator('.fixture')).toHaveCount(10);
@@ -1017,6 +1022,7 @@ test('each leg has its own details and a late reply cannot overwrite the other l
         m.event_id === '101' ? {...m,state:'in',status:'STATUS_HALFTIME',clock:"45'+1'",detail_loaded:true} : m)}}}};
   });
   await expect(card.locator('.tie .paused')).toHaveText('Intervalo');
+  await expect(card.locator('.tie .paused i')).toHaveCount(0);
   await expect(dialog.locator('.popup-clock')).toHaveText('Intervalo');
   expect(await page.evaluate(() => window.requests)).toEqual(['101','100']);
   await card.evaluate(el => el.setConfig({entity:'sensor.different'}));
@@ -1043,7 +1049,7 @@ test('Champions league phase stays in standings and schedule, outside knockout v
   expect(errors).toEqual([]);
 });
 
-test('mobile Matches keeps the featured match, venue, TV updates and independent fixture limits', async ({page}) => {
+test('mobile Matches ignores old channels, moves the venue to details and keeps fixture limits', async ({page}) => {
   const errors = await open(page, {lang:'pt-PT'});
   await page.setViewportSize({width:340,height:840});
   await page.evaluate(() => {
@@ -1053,39 +1059,105 @@ test('mobile Matches keeps the featured match, venue, TV updates and independent
       home_team:'FC Porto',away_team:'Vitória de Guimarães',home_id:'437',away_id:'2',
       event_id:String(i+1), league_slug:'por.1', league_name:'Primeira Liga',
       state:i<5?'post':i===5?'in':'pre', date_iso:new Date(Date.UTC(2026, 8, i+1, 18)).toISOString(),
-      venue:'Estádio do Dragão', ...(i<=5?{home_score:2,away_score:0}:{}),
+      venue:'Estádio do Dragão',broadcasts:['Canal A'],broadcast:'Canal B', ...(i<=5?{home_score:2,away_score:0}:{}),
     }));
     const sensor = {state:'live',attributes:{hub_domain:'soccer_live_hub',sensor_type:'team_matches_mixed',
       team_name:'FC Porto',team_id:'437',matches:matches.slice(5),upcoming_matches:matches.slice(6),
       previous_matches:matches.slice(0,5),competitions:[{slug:'por.1',name:'Primeira Liga'}]}};
     const options = {id:'m',type:'team',team:'FC Porto',entity:'sensor.t',league_slug:'por.1',
-      broadcast_entity:'sensor.tv',hide_meta:true};
+      broadcast_entity:'sensor.tv',broadcast:'Canal C',hide_broadcasts:false,hide_meta:true};
     window.changeLimits = changes => hub.setConfig({language:'pt',modules:[{...options,...changes}]});
     window.changeChannel = channel => {
       hub.hass = {...window.__previewHass, states:{'sensor.t':sensor,'sensor.tv':{state:channel}}};
     };
     window.changeLimits({});
-    window.changeChannel('Canal A');
+    window.changeChannel('Canal D');
   });
   const featured = target(page).locator('.featured.live');
   await expect(featured).toHaveCount(1);
-  await expect(featured.locator('.smm-venue')).toContainText('Estádio do Dragão');
-  await expect(featured.locator('.smm-broadcast-banner')).toContainText('Canal A');
+  await expect(featured.locator('.score-numbers')).toHaveText('2 – 0');
+  await expect(featured).not.toContainText('Estádio do Dragão');
+  await featured.press('Enter');
+  const dialog = page.locator('dialog.soccer-live-popup-portal');
+  await expect(dialog).toContainText('Estádio do Dragão');
+  await expect(dialog).not.toContainText('Canal');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(featured.locator('.smm-broadcast-banner')).toHaveCount(0);
+  await expect(featured).not.toContainText('Canal');
   const fixtures = target(page).locator('.fixture');
   await expect(fixtures).toHaveCount(10);
   expect(await fixtures.evaluateAll(rows => rows.map(row=>row.dataset.event)))
     .toEqual(['5','4','3','2','1','7','8','9','10','11']);
   expect(await fixtures.evaluateAll(rows => rows.every(row=>row.scrollWidth<=row.clientWidth+1))).toBe(true);
-  await page.evaluate(()=>window.changeChannel('Canal B'));
-  await expect(featured.locator('.smm-broadcast-banner')).toContainText('Canal B');
+  await page.evaluate(()=>window.changeChannel('Canal E'));
+  await expect(featured).not.toContainText('Canal');
   await page.evaluate(()=>window.changeLimits({previous_count:0,upcoming_count:0,hide_broadcasts:true}));
   await expect(fixtures).toHaveCount(0);
-  await expect(featured.locator('.smm-venue')).toContainText('Estádio do Dragão');
+  await expect(featured.locator('.score-numbers')).toHaveText('2 – 0');
   await expect(featured.locator('.smm-broadcast-banner')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('the kickoff badge follows the HA day without redrawing the card or ticking live', async ({page}) => {
+for (const [language,appearance,width] of [['pt','light',320],['en','dark',390]]) {
+  test(`next match opens as a single button in ${language} at ${width}px, with table context only in details`, async ({page})=>{
+    await page.setViewportSize({width,height:720});
+    const errors = await open(page,{lang:language});
+    await page.clock.setFixedTime(new Date('2026-12-30T12:00Z'));
+    await page.evaluate(({language,appearance})=>{
+      const card = document.createElement('soccer-live-team');
+      const badge='data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="32" height="32"%3E%3Ccircle cx="16" cy="16" r="15" fill="navy"/%3E%3C/svg%3E';
+      const game = {event_id:'45',home_team:'Braga',away_team:'FC Porto',home_logo:badge,away_logo:badge,
+        home_rank:5,home_points:27,away_rank:1,away_points:46,date_iso:'2027-01-10T20:30Z',state:'pre',
+        home_record:'8-3-5',away_record:'15-1-0',home_top_scorer:{name:'Scorer',value:7},
+        venue:'Estádio Municipal de Braga',head_to_head:[{home_team:'Braga',away_team:'FC Porto',
+          home_score:1,away_score:2,state:'post',date_iso:'2026-03-22T17:00Z'}]};
+      card.setConfig({entity:'sensor.team',language,appearance,score_size:'huge'});
+      window.changeFixture = patch=>{
+        const attributes = {hub_domain:'soccer_live_hub',team_name:'FC Porto',matches:[{...game,...patch}]};
+        card.hass = {...window.__previewHass,config:{time_zone:'Europe/Lisbon'},states:{'sensor.team':{state:'ready',attributes}}};
+      };
+      window.changeFixture({});
+      document.querySelector('#target').replaceChildren(card);
+    },{language,appearance});
+    const featured=target(page).locator('button.featured[aria-haspopup=dialog]');
+    const dialog=page.locator('dialog.soccer-live-popup-portal');
+    const pt=language==='pt';
+    await expect(featured.locator('img')).toHaveCount(2);
+    await expect(featured.locator('.team-name-big')).toHaveText(['Braga','FC Porto']);
+    await expect(featured.locator('.clock')).toHaveText('20:30');
+    await expect(featured.locator('.kickoff-day')).toHaveText(pt?'Dom. · 10/01':'Sun · 10/01');
+    await expect(featured).not.toContainText(/VS|pts|Scorer|Estádio/);
+    await expect(featured.locator('button,details,.record,.stats-row,.info-btn,.standing-summary')).toHaveCount(0);
+    expect(await featured.evaluate(el=>el.offsetHeight<=125 && el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await featured.click({position:{x:6,y:36}});
+    await expect(dialog.locator('.popup-team-name + .popup-standing')).toHaveText(
+      pt?['5.º · 27 pts','1.º · 46 pts']:['#5 · 27 pts','#1 · 46 pts']);
+    await expect(dialog.locator('.popup-h2h-row')).toHaveCount(1);
+    await expect(dialog).toContainText('Estádio Municipal de Braga');
+    await page.keyboard.press('Escape');
+    await expect(featured).toBeFocused();
+    await page.evaluate(()=>window.changeFixture({home_team:'Clube Desportivo de Nome Muito Comprido',
+      home_rank:null,away_rank:null,home_logo:null,home_abbrev:'CD',time_tbd:true}));
+    await expect(featured.locator('.clock')).toHaveText(pt?'A def.':'TBD');
+    await expect(featured.locator('.home .team-logo-fallback')).toBeVisible();
+    expect(await featured.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    await featured.press('Space');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.popup-standing')).toHaveCount(0);
+    await dialog.locator('.dismiss').click();
+    await page.evaluate(()=>window.changeFixture({state:'in',home_score:0,away_score:1,clock:"38'"}));
+    await expect(featured.locator('.score-numbers')).toHaveText('0 – 1');
+    await expect(featured.locator('.clock')).toHaveText("38'");
+    await expect(featured.locator('.kickoff-day')).toHaveCount(0);
+    await page.evaluate(()=>window.changeFixture({state:'in',home_score:{value:12},away_score:10,clock:"90+3'"}));
+    await expect(featured.locator('.score-numbers')).toHaveText('12 – 10');
+    expect(await featured.locator('.score-center').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('the kickoff date follows the HA day without redrawing the card or ticking live', async ({page}) => {
   await page.setViewportSize({width:320,height:590});
   const errors = await open(page, {lang:'en'});
   await page.clock.install({time:new Date('2026-10-12T22:59:00Z')});
@@ -1102,32 +1174,33 @@ test('the kickoff badge follows the HA day without redrawing the card or ticking
     document.querySelector('#target').replaceChildren(card);
   });
   const team = target(page).locator('soccer-live-team');
-  await expect(team.locator('.clock')).toHaveText('Tomorrow · 20:30');
-  await expect(team.locator('.clock svg')).toBeVisible();
+  await expect(team.locator('.clock')).toHaveText('20:30');
+  await expect(team.locator('.kickoff-day')).toHaveText('Tomorrow');
   expect(await team.locator('.scoreboard').evaluate(board => {
     const rect = selector => board.querySelector(selector).getBoundingClientRect();
     const clock = rect('.clock');
     return rect('.home').right <= clock.left && clock.right <= rect('.away').left &&
-      Math.abs(clock.left + clock.width/2 - rect('.score-vs').left - rect('.score-vs').width/2) < 1;
+      Math.abs(clock.left + clock.width/2 - board.getBoundingClientRect().left - board.offsetWidth/2) < 1;
   })).toBe(true);
-  await expect(team.locator('.smm-date')).toContainText('13/10/2026 20:30');
+  await expect(team.locator('.smm-date')).toHaveCount(0);
   await team.evaluate(card => {
     const render = card.render.bind(card);
     card.renders = 0;
     card.render = () => { card.renders++; return render(); };
   });
   await page.clock.fastForward(31000);
-  await expect(team.locator('.clock')).toHaveText('Today · 20:30');
+  await expect(team.locator('.kickoff-day')).toHaveText('Today');
+  await expect(team.locator('.clock')).toHaveText('20:30');
   expect(await team.evaluate(card => card.renders)).toBe(0);
   await page.evaluate(() => window.setGame('in'));
   await page.clock.fastForward(60000);
   await expect(team.locator('.clock')).toHaveText('42');
   expect(await team.evaluate(card => card.renders)).toBe(1);
   await page.evaluate(() => window.setGame('pre'));
-  await expect(team.locator('.clock')).toHaveText('Today · 20:30');
+  await expect(team.locator('.kickoff-day')).toHaveText('Today');
   await team.evaluate(card => { window.savedTeam = card; card.remove(); });
   await page.clock.fastForward(86400000);
-  expect(await page.evaluate(() => window.savedTeam.shadowRoot.querySelector('.clock').textContent.trim())).toBe('Today · 20:30');
+  expect(await page.evaluate(() => window.savedTeam.shadowRoot.querySelector('.kickoff-day').textContent.trim())).toBe('Today');
   expect(errors).toEqual([]);
 });
 
@@ -1403,14 +1476,16 @@ for (const [width,appearance,language] of [[320,'dark','pt'], [1280,'light','en'
     const popup = page.locator('dialog.soccer-live-popup-portal');
     const clock = team.locator('.clock');
     await expect(clock).toHaveText("45'+1'");
+    await expect(clock.locator('i')).toBeVisible();
     await change('STATUS_HALFTIME');
     const paused = pt ? 'Intervalo' : 'Halftime';
     await expect(clock).toHaveText(paused);
     await expect(clock).toHaveCSS('text-transform','uppercase');
     await expect(clock).toHaveCSS('background-color','rgb(254, 243, 199)');
-    await expect(clock.locator('i')).toHaveCSS('border-left-width','2px');
+    await expect(clock.locator('i')).toHaveCount(0);
     await page.locator('.schedule-button').click();
     await expect(calendar.locator('.sched-clock')).toHaveText(paused);
+    await expect(calendar.locator('.sched-clock i')).toHaveCount(0);
     const modalState = dialog => dialog.evaluate(d => {
       const s = getComputedStyle(d), b = getComputedStyle(d,'::backdrop');
       const box = d.getBoundingClientRect();
@@ -1427,18 +1502,21 @@ for (const [width,appearance,language] of [[320,'dark','pt'], [1280,'light','en'
     await page.mouse.wheel(0,360);
     await calendar.locator('.sched-match').press('Enter');
     await expect(popup.locator('.popup-clock')).toHaveText(paused);
+    await expect(popup.locator('.popup-clock i')).toHaveCount(0);
     expect(await modalState(calendar)).toEqual({...normal,backdrop:'rgba(0, 0, 0, 0)'});
     expect(await modalState(popup)).toEqual(normal);
     expect(await page.evaluate(() => scrollY)).toBe(0);
     for (const [status,minute,text] of [
       ['STATUS_SECOND_HALF',"46'","46'"],
       ['STATUS_EXTRA_TIME',"102'",(pt ? 'Prol.' : 'ET')+" · 102'"],
+      ['STATUS_EXTRA_TIME_HALFTIME',"105'",pt ? 'Intervalo do prolongamento' : 'Halftime Extra Time'],
       ['STATUS_SHOOTOUT',"120'",pt ? 'Penáltis' : 'Penalty Shootout'],
     ]) {
       await change(status,minute);
       for (const label of [clock,calendar.locator('.sched-clock'),popup.locator('.popup-clock')]) {
         await expect(label).toHaveText(text);
-        await expect(label.locator('i')).toHaveCSS('border-left-width','0px');
+        if (status === 'STATUS_EXTRA_TIME_HALFTIME') await expect(label.locator('i')).toHaveCount(0);
+        else await expect(label.locator('i')).toBeVisible();
       }
     }
     await expect(clock).toHaveCSS('color','rgb(239, 68, 68)');

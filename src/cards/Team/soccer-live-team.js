@@ -1,23 +1,22 @@
 import { LitElement, html, css } from "lit";
-import { t, resolveLang, formatKickoff, nextDayDelay, formatDateOnly } from "../../i18n.js";
-import { scoreText, finalStatusText } from "../shared-score.js";
+import { t, resolveLang, kickoffParts, nextDayDelay } from "../../i18n.js";
+import { scoreText } from "../shared-score.js";
 import { skinStyles, applySkin } from "../../skins.js";
 import { resolveCompact } from "../../skin-config.js";
 import { renderLoading, spinnerStyles } from "../loading-spinner.js";
 import { renderCardError, renderInfoState, renderSyncStatusOrEmpty } from "../card-error.js";
 import { OfflineCache } from "../offline-cache.js";
-import { renderMatchMeta, matchMetaStyles } from '../shared-match-meta.js';
 import { fixtureStyles, fixtureList } from '../shared-fixtures.js';
-import { standingText, matchWindow } from '../shared-standing.js';
+import { matchWindow } from '../shared-standing.js';
 import { liveIndicator, liveStyles, interruptionLabel } from '../shared-match-status.js';
 import { MatchDialog } from '../shared-match-dialog.js';
 import { hubLiveEvents, claimLiveEvent, liveEventToast } from '../shared-live-event.js';
-import { detectMatchStatusCode, teamMatchesName, headToHeadResult } from '../shared-match-result.js';
+import { detectMatchStatusCode } from '../shared-match-result.js';
 import { localizeTeamName } from '../shared-localization.js';
 
 /**
  * Soccer Live Team Card
- * Displays current/next match for a team with detailed stats, form, and venue info
+ * Shows the next or live match and opens its details on demand.
  *
  * @class SoccerLiveTeamCard
  * @extends LitElement
@@ -47,7 +46,6 @@ class SoccerLiveTeamCard extends LitElement {
       _toastVisible: { type: Boolean },
       _toastVariant: { type: String },
       showEventToasts: { type: Boolean },
-      myTeam: { type: String },
       compact: { type: Boolean },
     };
   }
@@ -63,7 +61,6 @@ class SoccerLiveTeamCard extends LitElement {
     this.setAttribute('data-score', scoreSize);
     this._isLoading = !this.hass?.states?.[config.entity];
     this._loadingStarted = Date.now();
-    this.myTeam = (config.my_team || '').toLowerCase();
     this.compact = config.compact === true;
   }
 
@@ -85,12 +82,16 @@ class SoccerLiveTeamCard extends LitElement {
     clearTimeout(this._clockTimer);
     const match = this._upcoming;
     if (!this.isConnected || !match) return;
-    const label = this.shadowRoot.querySelector('.clock.upcoming span');
-    if (!label) return;
+    const timeLabel = this.shadowRoot.querySelector('.clock.upcoming');
+    const dayLabel = this.shadowRoot.querySelector('.kickoff-day');
+    if (!timeLabel || !dayLabel) return;
     const zone = this.hass.config?.time_zone;
     const now = Date.now();
-    const text = formatKickoff(match, resolveLang(this.hass,this._config), zone, now);
-    if (label.textContent !== text) label.textContent = text;
+    const {time, day, weekday} = kickoffParts(match, resolveLang(this.hass,this._config), zone, now);
+    const text = weekday ? `${weekday} · ${day}` : day;
+    if (timeLabel.textContent !== time) timeLabel.textContent = time;
+    if (dayLabel.textContent !== text) dayLabel.textContent = text;
+    if (!day) return;
     this._clockTimer = setTimeout(() => this._updateClock(), nextDayDelay(zone, now));
   }
 
@@ -287,95 +288,6 @@ class SoccerLiveTeamCard extends LitElement {
     this._dialog.open([match], this.hass?.states?.[this._config.entity]?.attributes);
   }
 
-  _renderClock(match, lang, isLive) {
-    if (isLive) return liveIndicator(match, lang, 'clock');
-    this._upcoming = match;
-    return html`<div class="clock upcoming">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        stroke-width="2" stroke-linecap="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
-      </svg><span></span></div>`;
-  }
-
-  _renderRecord(record) {
-    if (!record || record === 'N/A') return '';
-    const parts = String(record).split('-');
-    if (parts.length === 3) {
-      // Verberg pre-seizoen 0-0-0 records
-      if (parts.every(p => parseInt(p) === 0)) return '';
-      return html`<div class="record">
-        <span class="rec rec-w">${parts[0]}${this._t('form.W')}</span>
-        <span class="rec rec-d">${parts[1]}${this._t('form.D')}</span>
-        <span class="rec rec-l">${parts[2]}${this._t('form.L')}</span>
-      </div>`;
-    }
-    return html`<div class="record"><span class="rec">${record}</span></div>`;
-  }
-
-  _renderStandingSummary(match, side) {
-    const text = standingText(match, side, (k) => this._t(k));
-    return text ? html`<div class="standing-summary">${text}</div>` : '';
-  }
-
-  _renderTopScorer(scorer) {
-    if (!scorer || !scorer.name) return '';
-    const name = scorer.short_name || scorer.name;
-    const label = this._t('team.top_scorer');
-    return html`
-      <div class="top-scorer" title="${label}: ${scorer.name} (${scorer.value})">
-        <span class="ts-label">⚽ ${label}</span>
-        <div class="ts-row">
-          <span class="ts-name">${name}</span>
-          <span class="ts-val">${scorer.value}<span class="ts-unit">★</span></span>
-        </div>
-      </div>
-    `;
-  }
-
-  _renderStatsRow(match) {
-    const hs = match.home_statistics || {};
-    const as = match.away_statistics || {};
-    const stats = [];
-    const num = v => {
-      const n = parseFloat(v);
-      return isNaN(n) ? null : n;
-    };
-    const pushStat = (label, hKey, aKey, suffix = '') => {
-      const h = num(hs[hKey]);
-      const a = num(as[aKey]);
-      if (h === null || a === null) return;
-      stats.push({ label, home: hs[hKey], away: as[aKey], hNum: h, aNum: a, suffix });
-    };
-    pushStat(this._t('team.possession'), 'possessionPct', 'possessionPct', '%');
-    pushStat(this._t('team.xg'), 'expectedGoals', 'expectedGoals');
-    pushStat(this._t('team.shots'), 'totalShots', 'totalShots');
-    pushStat(this._t('team.on_target'), 'shotsOnTarget', 'shotsOnTarget');
-    if (stats.length === 0) return '';
-
-    return html`
-      <div class="stats-row">
-        ${stats.map(s => {
-          const total = s.hNum + s.aNum;
-          const homePct = total > 0 ? (s.hNum / total) * 100 : 50;
-          const awayPct = 100 - homePct;
-          return html`
-            <div class="stat-bar">
-              <div class="stat-bar-label">
-                <span class="home-val">${s.home}${s.suffix}</span>
-                <span class="label-text">${s.label}</span>
-                <span class="away-val">${s.away}${s.suffix}</span>
-              </div>
-              <div class="stat-bar-track">
-                <div class="stat-bar-home" style="width: ${homePct}%;"></div>
-                <div class="stat-bar-away" style="width: ${awayPct}%;"></div>
-              </div>
-            </div>
-          `;
-        })}
-      </div>
-    `;
-  }
-
   render() {
     this._upcoming = null;
     this._retryAfter = 0;
@@ -429,122 +341,52 @@ class SoccerLiveTeamCard extends LitElement {
 
     return html`<ha-card class="fixtures-card">
       ${list('team.previous_matches', past)}
-      ${main ? this._renderMain(main, attributes, lang)
+      ${main ? this._renderMain(main, lang)
         : html`<p class="no-next">${this._t('hub.no_next')}</p>`}
       ${list('team.upcoming_matches', next)}
     </ha-card>`;
   }
 
-  _renderMain(match, attributes, lang) {
+  _renderMain(match, lang) {
     const status = detectMatchStatusCode(match);
     const isLive = status === 'LIVE';
+    const score = isLive ? `${scoreText(match.home_score,'–')} – ${scoreText(match.away_score,'–')}` : '';
     const stopped = interruptionLabel(status, lang);
-    const myTeam = this.myTeam || (attributes.team_name || '').toLowerCase();
-    const homeIsMyTeam = myTeam && teamMatchesName(match.home_team, myTeam);
-    const awayIsMyTeam = myTeam && teamMatchesName(match.away_team, myTeam);
+    const team = side => {
+      const name = localizeTeamName(match[side + '_team'],lang);
+      const logo = match[side + '_logo'];
+      const initials = match[side + '_abbrev'] || name?.slice(0, 3).toUpperCase() || '–';
+      return html`<span class="team-side ${side}">
+        <span class="team-logo-wrap" aria-hidden="true">
+          ${logo && logo !== 'N/A' ? html`<img class="team-logo-big" src=${logo} alt=""
+            @error=${e => e.target.hidden = true} @load=${e => e.target.hidden = false}>` : ''}
+          <span class="team-logo-fallback">${initials}</span>
+        </span>
+        <span class="team-name-big">${name}</span>
+      </span>`;
+    };
 
+    if (!isLive && !stopped) this._upcoming = match;
     return html`
       <h4 class="main-title">${stopped || this._t(isLive ? 'status.live' : 'hub.next')}</h4>
-      <ha-card class="featured ${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}">
+      <button type="button" class="featured scoreboard ${isLive ? 'live' : ''} ${this.compact ? 'compact' : ''}"
+          aria-haspopup="dialog" title=${this._t('popup.match_details')} @click=${() => this.showDetails(match)}>
         ${this.showEventToasts && this._toastVisible ? html`
-          <div class="event-toast variant-${this._toastVariant}" .textContent=${this._toastMessage}></div>
+          <span class="event-toast variant-${this._toastVariant}" .textContent=${this._toastMessage}></span>
         ` : ''}
-
-        <div class="scoreboard">
-          <div class="team-side home">
-            <div class="team-logo-wrap">
-              ${match.home_logo
-                ? html`<img class="team-logo-big" src="${match.home_logo}" alt="${localizeTeamName(match.home_team, lang)}" />`
-                : html`<div class="team-logo-fallback">${match.home_abbrev || '?'}</div>`}
-            </div>
-            <div class="team-name-big ${homeIsMyTeam ? 'my-team' : ''}">${localizeTeamName(match.home_team, lang)}</div>
-            ${!isLive ? this._renderStandingSummary(match, 'home') : ''}
-            ${this._renderRecord(match.home_record)}
-            ${!isLive ? this._renderTopScorer(match.home_top_scorer) : ''}
-          </div>
-
-          <div class="score-center">
-            ${isLive
-              ? html`<div class="score-numbers">${scoreText(match.home_score)} <span class="dash">-</span> ${scoreText(match.away_score)}</div>`
-              : html`<div class="score-vs">${this._t('match.vs')}</div>`
-            }
-            ${stopped ? '' : this._renderClock(match, lang, isLive)}
-          </div>
-
-          <div class="team-side away">
-            <div class="team-logo-wrap">
-              ${match.away_logo
-                ? html`<img class="team-logo-big" src="${match.away_logo}" alt="${localizeTeamName(match.away_team, lang)}" />`
-                : html`<div class="team-logo-fallback">${match.away_abbrev || '?'}</div>`}
-            </div>
-            <div class="team-name-big ${awayIsMyTeam ? 'my-team' : ''}">${localizeTeamName(match.away_team, lang)}</div>
-            ${!isLive ? this._renderStandingSummary(match, 'away') : ''}
-            ${this._renderRecord(match.away_record)}
-            ${!isLive ? this._renderTopScorer(match.away_top_scorer) : ''}
-          </div>
-        </div>
-
-        ${isLive ? this._renderStatsRow(match) : ''}
-
-        ${renderMatchMeta(match, {
-          lang, timeZone:this.hass.config?.time_zone,
-          t: k => this._t(k),
-          showDate: !isLive && !stopped,
-          hideBroadcasts: this._config.hide_broadcasts === true,
-        })}
-        ${match.event_id || isLive || match.home_team ? html`
-          <div class="meta-row details-row">
-            <button class="info-btn" @click="${() => this.showDetails(match)}">${this._t('team.details')} ›</button>
-          </div>
-        ` : ''}
-
-        ${!this.compact && match.head_to_head?.length ? html`<details class="meetings">
-          <summary>${this._t('team.h2h')} (${match.head_to_head.length})</summary>
-          ${this._renderH2H(match.head_to_head, this.myTeam || attributes.team_name || match.home_team)}
-        </details>` : ''}
-      </ha-card>
-    `;
-  }
-
-  _renderH2H(headToHead, homeTeam) {
-    if (!headToHead || headToHead.length === 0) return '';
-    const records = headToHead.map(g => headToHeadResult(g, homeTeam));
-    const hw = records.filter(r => r.result === 'W').length;
-    const dr = records.filter(r => r.result === 'D').length;
-    const aw = records.filter(r => r.result === 'L').length;
-    const total = hw + dr + aw;
-    const hPct = total ? Math.round((hw / total) * 100) : 33;
-    const dPct = total ? Math.round((dr / total) * 100) : 34;
-    const aPct = 100 - hPct - dPct;
-    return html`
-      <div class="h2h-section">
-        <div class="upcoming-list-title">${this._t('team.h2h')}</div>
-        <div class="h2h-summary">
-          <span class="h2h-summary-num home">${hw}</span>
-          <span class="h2h-summary-label">${this._t('match.draw') || 'D'} ${dr}</span>
-          <span class="h2h-summary-num away">${aw}</span>
-        </div>
-        <div class="h2h-bar">
-          <div class="h2h-bar-seg home" style="width:${hPct}%"></div>
-          <div class="h2h-bar-seg draw" style="width:${dPct}%"></div>
-          <div class="h2h-bar-seg away" style="width:${aPct}%"></div>
-        </div>
-        ${headToHead.slice(0, 5).map((g, index) => {
-          const dateLabel = formatDateOnly(g.date_iso || g.date, resolveLang(this.hass, this._config), this.hass.config?.time_zone);
-          const {outcome, scoreClass} = records[index];
-          const homeWon = outcome.winnerSide === 'home';
-          const awayWon = outcome.winnerSide === 'away';
-          const extra = finalStatusText(outcome, key => this._t(key), true);
-          return html`
-            <div class="h2h-row">
-              <span class="h2h-date">${dateLabel}</span>
-              <span class="h2h-team ${homeWon ? 'winner' : ''}">${g.home_team || ''}</span>
-              <span class="h2h-score ${scoreClass}">${scoreText(g.home_score, '-')} - ${scoreText(g.away_score, '-')}${extra ? html`<br><small>${extra}</small>` : ''}</span>
-              <span class="h2h-team away ${awayWon ? 'winner' : ''}">${g.away_team || ''}</span>
-            </div>
-          `;
-        })}
-      </div>
+        ${team('home')}
+        <span class="score-center">
+          ${isLive ? html`
+            <span class="score-numbers ${/\d{2}/.test(score) ? 'wide' : ''}">${score}</span>
+            ${liveIndicator(match,lang,'clock')}
+          ` : stopped ? html`<span class="stopped">${this._t('match.vs')}</span>` : html`
+            <span class="clock upcoming"></span>
+            <span class="kickoff-day"></span>
+          `}
+        </span>
+        ${team('away')}
+        <span class="open-details" aria-hidden="true">›</span>
+      </button>
     `;
   }
 
@@ -576,279 +418,117 @@ class SoccerLiveTeamCard extends LitElement {
   }
 
   static get styles() {
-    return [skinStyles, matchMetaStyles, spinnerStyles, liveStyles, fixtureStyles, css`
-      :host {
-        --cl-green: #10b981;
-        --cl-gold: #f59e0b;
-        --cl-gold-text: #f59e0b;
-        --cl-card-2: rgba(0,0,0,0.03);
-        --cl-divider: rgba(0,0,0,0.08);
-        --cl-glass-border: rgba(0,0,0,0.08);
-      }
-
-      ha-card {
+    return [skinStyles, spinnerStyles, liveStyles, fixtureStyles, css`
+      :host([data-hub-module]) ha-card.fixtures-card { padding: 1px 14px !important; }
+      ha-card.fixtures-card {
         position: relative;
+        display: block;
         overflow: hidden;
-        border-radius: 20px;
-        padding: 0;
+        container-type: inline-size;
+        padding: 1px 14px;
+        border: none;
         box-shadow: none;
-        background: transparent;
+        background: var(--cl-bg);
         color: var(--cl-text);
       }
-      .scoreboard, .stats-row, .meta-row {
-        position: relative;
-        z-index: 2;
+      .main-title {
+        margin: 14px 0 8px;
+        color: var(--cl-text-2);
+        font-size: 12px;
+        letter-spacing: .04em;
+        text-transform: uppercase;
       }
+      .no-next { color: var(--cl-text-2); font-size: 12px; text-align: center; padding: 10px; }
 
-      .scoreboard {
+      .featured {
+        --crest: clamp(42px, 14cqi, 54px);
+        position: relative;
         display: grid;
-        grid-template-columns: 1fr auto 1fr;
-        align-items: center;
-        gap: 10px;
-        padding: 28px 18px 22px;
+        grid-template-columns: minmax(0, 1fr) clamp(82px, 31%, 142px) minmax(0, 1fr);
+        align-items: start;
+        gap: 5px;
+        box-sizing: border-box;
+        width: 100%;
+        padding: 15px 19px;
+        margin: 0 0 14px;
+        border: 1px solid var(--cl-divider);
+        border-radius: 14px;
+        background: transparent;
+        font: inherit;
+        text-align: center;
+        color: var(--cl-text);
+        cursor: pointer;
       }
-      .team-side {
+      .featured:hover { background: color-mix(in srgb,var(--cl-accent) 6%,transparent); }
+      .featured:focus-visible { outline: 2px solid var(--cl-accent); outline-offset: -2px; }
+      .featured.compact { --crest: 34px; padding-block: 9px; }
+      .open-details {
+        position: absolute;
+        inset-inline-end: 9px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--cl-text-2);
+        font: 600 21px/1 sans-serif;
+      }
+      .team-side, .score-center {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 12px;
-        text-align: center;
+        gap: 6px;
         min-width: 0;
       }
-      .team-logo-wrap {
-        position: relative;
-        width: 80px; height: 80px;
-        display: flex; align-items: center; justify-content: center;
-      }
-      .team-logo-wrap::before {
-        content: '';
-        position: absolute;
-        inset: -8px;
-        background: radial-gradient(circle, rgba(var(--cl-accent-rgb),0.22), transparent 70%);
-        border-radius: 50%;
-        animation: logo-glow 4s ease-in-out infinite;
-      }
-      .team-logo-big {
-        position: relative;
-        width: 72px; height: 72px;
+      .team-logo-wrap, .team-logo-big, .team-logo-fallback {
+        width: var(--crest);
+        height: var(--crest);
+        max-width: 100%;
         object-fit: contain;
-        filter: drop-shadow(0 6px 16px rgba(0,0,0,0.25));
-        transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
       }
+      .team-logo-big:not([hidden]) + .team-logo-fallback { display: none; }
       .team-logo-fallback {
-        position: relative;
         display: grid;
         place-items: center;
-        width: 72px;
-        height: 72px;
-        border: 1px solid var(--cl-chip-border);
         border-radius: 50%;
         background: var(--cl-chip-bg);
-        color: var(--cl-text);
-        font-size: 14px;
-        font-weight: 900;
-      }
-      .team-side:hover .team-logo-big { transform: scale(1.1) rotate(-3deg); }
-      @keyframes logo-glow {
-        0%, 100% { opacity: 0.6; transform: scale(1); }
-        50% { opacity: 1; transform: scale(1.15); }
+        color: var(--cl-text-2);
+        font-size: 11px;
+        font-weight: 700;
+        overflow-wrap: anywhere;
       }
       .team-name-big {
-        font-size: 13px;
+        max-width: 100%;
+        font-size: clamp(13px, 4.3cqi, 16px);
         font-weight: 700;
         line-height: 1.2;
-        max-width: 110px;
-        letter-spacing: -0.01em;
-        color: var(--cl-text);
+        overflow-wrap: anywhere;
+        text-wrap: balance;
       }
-      .record {
-        display: flex; gap: 4px;
-        font-size: 9px;
+      .compact .team-name-big { font-size: 12px; }
+      .score-center { align-self: center; font-variant-numeric: tabular-nums; }
+      .score-numbers, .clock.upcoming, .stopped {
+        font-size: clamp(22px, 8.5cqi, 36px);
         font-weight: 800;
-        letter-spacing: 0.04em;
-      }
-      .record .rec {
-        padding: 2px 6px;
-        border-radius: 4px;
-        font-variant-numeric: tabular-nums;
-      }
-      .record .rec-w { background: rgba(16,185,129,0.18); color: var(--cl-green); }
-      .record .rec-d { background: rgba(245,158,11,0.18); color: #f59e0b; }
-      .record .rec-l { background: rgba(239,68,68,0.18); color: var(--cl-live); }
-      .top-scorer {
-        display: inline-flex;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 4px;
-        padding: 5px 9px 6px;
-        background: var(--cl-card-2);
-        border: 1px solid var(--cl-glass-border);
-        border-radius: 10px;
-        font-size: 10px;
-        font-weight: 700;
-        color: var(--cl-text-2);
-        max-width: 150px;
-      }
-      .top-scorer .ts-label {
-        font-size: 8px;
-        font-weight: 800;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        color: var(--cl-gold);
-        text-align: center;
-        line-height: 1;
-      }
-      .top-scorer .ts-row {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 6px;
-      }
-      .top-scorer .ts-name {
-        max-width: 90px;
+        line-height: 1.05;
+        letter-spacing: -.025em;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        color: var(--cl-text);
-        font-size: 11px;
-        font-weight: 700;
       }
-      .top-scorer .ts-val {
-        display: inline-flex;
-        align-items: baseline;
-        gap: 1px;
-        color: var(--cl-gold);
-        font-weight: 800;
-        font-variant-numeric: tabular-nums;
-        font-size: 12px;
-      }
-      .top-scorer .ts-unit {
-        font-size: 9px;
-        opacity: 0.85;
-      }
-      .score-center {
-        display: flex; flex-direction: column;
-        align-items: center; gap: 8px;
-        padding: 0 4px;
-      }
-      .score-numbers {
-        font-size: 48px;
-        font-weight: 900;
-        letter-spacing: -0.04em;
-        font-variant-numeric: tabular-nums;
-        line-height: 0.95;
-        background: linear-gradient(180deg, var(--cl-text) 30%, var(--cl-accent));
-        -webkit-background-clip: text;
-        background-clip: text;
-        -webkit-text-fill-color: transparent;
-        animation: score-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
-      }
-      .score-numbers .dash {
-        opacity: 0.4;
-        font-weight: 700;
-        margin: 0 4px;
-      }
-      /* score_size: big / huge — enlarges the score display */
-      :host([data-score="big"]) .score-numbers { font-size: 68px; }
-      :host([data-score="huge"]) .score-numbers { font-size: 92px; }
-      :host([data-score="big"]) .score-vs { font-size: 38px; }
-      :host([data-score="huge"]) .score-vs { font-size: 48px; }
-      .score-vs {
-        font-size: 30px;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        color: var(--cl-text-2);
-        opacity: 0.6;
-      }
-      @keyframes score-pop {
-        0% { opacity: 0; transform: scale(0.5); }
-        70% { transform: scale(1.1); }
-        100% { opacity: 1; transform: scale(1); }
-      }
-      .clock {
-        font-size: 11px;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        display: inline-flex; align-items: center; gap: 5px;
-        padding: 4px 10px;
-        border-radius: 999px;
-        color: var(--cl-live);
-        background: rgba(239,68,68,0.12);
-      }
-      .clock.upcoming {
-        color:var(--cl-accent);background:rgba(var(--cl-accent-rgb),0.12);
-        justify-content:center;text-align:center;line-height:1.3;
-      }
-      .clock.upcoming svg {flex:none}
-      .clock.upcoming span {white-space:nowrap}
-      .clock.slh-live.paused {padding:4px 10px;max-width:110px}
-      @container(max-width:420px) {
-        .clock.upcoming {gap:3px;padding-inline:5px}
-        .clock.upcoming svg {width:10px;height:10px}
-      }
-
-      .stats-row {
-        padding: 0 18px 18px;
-        display: flex; flex-direction: column; gap: 10px;
-      }
-      .stat-bar { display: flex; flex-direction: column; gap: 4px; }
-      .stat-bar-label {
-        display: flex; justify-content: space-between;
-        font-size: 11px; font-weight: 700;
-      }
-      .stat-bar-label .home-val { color: var(--cl-accent); }
-      .stat-bar-label .away-val { color: var(--cl-accent-2); }
-      .stat-bar-label .label-text {
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
-        font-size: 9px;
+      .clock.upcoming { color: var(--cl-accent); }
+      .stopped { color: var(--cl-text-2); }
+      .kickoff-day {
+        font-size: clamp(11px, 3.8cqi, 14px);
+        font-weight: 500;
+        line-height: 1.25;
         color: var(--cl-text-2);
       }
-      .stat-bar-track {
-        height: 6px;
-        background: var(--cl-card-2);
-        border-radius: 999px;
-        overflow: hidden;
-        display: flex;
-      }
-      .stat-bar-home {
-        height: 100%;
-        background: linear-gradient(90deg, var(--cl-accent), var(--cl-accent));
-        border-radius: 999px 0 0 999px;
-        transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-      .stat-bar-away {
-        height: 100%;
-        background: linear-gradient(90deg, var(--cl-accent-2), var(--cl-accent-2));
-        margin-left: auto;
-        border-radius: 0 999px 999px 0;
-        transition: width 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-      }
-
-      .meta-row {
-        display: flex; justify-content: space-between;
-        align-items: center;
-        gap: 12px;
-        padding: 12px 18px;
-        border-top: 1px solid var(--cl-divider);
-        background: var(--cl-card-2);
-      }
-      .info-btn {
-        background: linear-gradient(135deg, var(--cl-accent), var(--cl-accent-2));
-        color: white;
-        border: none;
-        padding: 7px 14px;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 0.04em;
-        cursor: pointer;
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        box-shadow: 0 4px 12px rgba(var(--cl-accent-rgb),0.4);
-      }
-      .info-btn:hover {
-        transform: translateY(-1px) scale(1.04);
-        box-shadow: 0 8px 20px rgba(var(--cl-accent-rgb, 2,132,199),0.6);
+      .kickoff-day:empty { display: none; }
+      .clock.slh-live { max-width: 100%; box-sizing: border-box; font-size: 12px; }
+      .clock.slh-live.verbose { font-size: 11px; }
+      :host([data-score="big"]) .score-numbers:not(.wide) { font-size: clamp(24px, 9.5cqi, 40px); }
+      :host([data-score="huge"]) .score-numbers:not(.wide) { font-size: clamp(26px, 10.5cqi, 46px); }
+      .score-numbers.wide { font-size: clamp(20px, 7.5cqi, 36px); }
+      @container(max-width:300px) {
+        .featured { padding-inline: 14px; gap: 2px; }
+        .open-details { inset-inline-end: 5px; font-size: 17px; }
+        .clock.slh-live.verbose { font-size: 10px; }
       }
 
       /* Toast */
@@ -897,79 +577,6 @@ class SoccerLiveTeamCard extends LitElement {
         90%  { opacity: 1; transform: translate(-50%, 0) scale(1); }
         100% { opacity: 0; transform: translate(-50%, -10px) scale(0.95); }
       }
-
-      :host([data-hub-module]) ha-card.fixtures-card {padding:1px 14px!important}
-      :host([data-hub-module]) ha-card.featured {border-radius:14px!important;border:1px solid var(--cl-divider)!important;margin-bottom:14px!important}
-      ha-card.fixtures-card { display:block; padding:1px 14px; border:none; background:var(--cl-bg); box-shadow:none; }
-      ha-card.featured {display:block;border:1px solid var(--cl-divider);border-radius:14px;box-shadow:none;margin-bottom:14px}
-      .main-title{margin:14px 0 8px;color:var(--cl-text-2);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
-      .no-next,.meetings{color:var(--cl-text-2);font-size:12px;text-align:center;padding:10px}
-      .meetings summary{cursor:pointer;color:var(--cl-accent);font-weight:600}
-      .meetings .upcoming-list-title{display:none}
-      .details-row{justify-content:center}
-      .stat-bar-label .away-val{color:var(--cl-text-2)}
-      .stat-bar-away{background:var(--cl-text-2)}
-      .scoreboard .team-name-big{white-space:normal;overflow-wrap:anywhere}
-      .fixtures-card .team-logo-big{width:53px;height:53px}
-      .fixtures-card .team-logo-wrap{width:60px;height:60px}
-      .fixtures-card .scoreboard{padding:18px 10px 10px}
-      .fixtures-card .info-btn{min-height:32px;padding:7px 22px;background:var(--cl-accent);box-shadow:none}
-      .fixtures-card .rec-d{color:var(--cl-text-2)}
-      .fixtures-card .stat-bar-label .away-val{color:var(--cl-text-2)}
-      .fixtures-card .stat-bar-away{background:var(--cl-text-2)}
-      .fixtures-card{container-type:inline-size}
-      @container(max-width:425px){
-        .fixtures-card .team-logo-big{width:44px;height:44px}
-        .fixtures-card .team-logo-wrap{width:48px;height:48px}
-        .fixtures-card .team-side,.fixtures-card .score-center{min-width:0}
-        .fixtures-card .team-name-big{font-size:13px}
-        .fixtures-card .scoreboard{gap:4px;grid-template-columns:1fr minmax(60px,auto) 1fr}
-        .fixtures-card .top-scorer{max-width:100%;box-sizing:border-box}
-        .fixtures-card .ts-name,.fixtures-card .clock,.fixtures-card .ts-label{font-size:10px;overflow-wrap:anywhere;white-space:normal}
-        .fixtures-card .score-numbers{font-size:25px}
-      }
-      .h2h-section {
-        border-top: 1px solid var(--cl-divider);
-        padding: 10px 16px 14px;
-      }
-      .h2h-summary {
-        display: flex; justify-content: space-between; align-items: center;
-        font-size: 11px; margin-bottom: 6px; color: var(--cl-text-2);
-      }
-      .h2h-summary-num { font-size: 20px; font-weight: 800; color: var(--cl-text); }
-      .h2h-summary-label { font-size: 10px; text-align: center; color: var(--cl-text-2); }
-      .h2h-bar {
-        display: flex; height: 5px; border-radius: 3px; overflow: hidden; gap: 2px;
-        margin-bottom: 10px;
-      }
-      .h2h-bar-seg.home { background: var(--cl-accent); border-radius: 3px 0 0 3px; }
-      .h2h-bar-seg.draw { background: var(--cl-text-2); opacity: 0.4; }
-      .h2h-bar-seg.away { background: var(--cl-accent-2); border-radius: 0 3px 3px 0; }
-      .h2h-row {
-        display: flex; align-items: center; gap: 6px;
-        padding: 5px 0;
-        border-bottom: 1px solid rgba(255,255,255,0.04);
-        font-size: 11px;
-      }
-      .h2h-row:last-child { border-bottom: none; }
-      .h2h-date {
-        font-size: 10px; font-weight: 600; color: var(--cl-text-2);
-        min-width: 44px; flex-shrink: 0;
-      }
-      .h2h-team {
-        flex: 1; font-weight: 600; color: var(--cl-text-2);
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      }
-      .h2h-team.away { text-align: right; }
-      .h2h-team.winner { color: var(--cl-text); font-weight: 800; }
-      .h2h-score {
-        font-size: 12px; font-weight: 800; color: var(--cl-text);
-        flex-shrink: 0; text-align: center; min-width: 36px;
-        font-variant-numeric: tabular-nums;
-      }
-      .h2h-score.win { color: #fff; background: var(--cl-win, #22c55e); border-radius: 5px; padding: 1px 6px; }
-      .h2h-score.loss { color: #fff; background: var(--cl-loss, #ef4444); border-radius: 5px; padding: 1px 6px; }
-      .h2h-score.draw { color: var(--cl-text); background: var(--cl-divider, rgba(127,127,127,0.28)); border-radius: 5px; padding: 1px 6px; }
 
       /* Goal celebration */
       ha-card.goal-flash {
@@ -1079,17 +686,6 @@ class SoccerLiveTeamCard extends LitElement {
         }
       }
 
-      @media (max-width: 600px) {
-        ha-card { padding: 12px !important; }
-      }
-
-      /* Compact mode: smaller scoreboard, hide chips and secondary sections */
-      ha-card.compact .team-logo-big { width: 48px !important; height: 48px !important; }
-      ha-card.compact .team-name-big { font-size: 12px !important; }
-      ha-card.compact .scoreboard { padding: 12px 16px !important; }
-      ha-card.compact .standing-summary { display: none; }
-      ha-card.compact .smm-chips { display: none; }
-      ha-card.compact .meta-row { padding: 8px 14px !important; }
     `];
   }
 }

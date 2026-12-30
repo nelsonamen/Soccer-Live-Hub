@@ -117,13 +117,13 @@ export function matchWindow(attrs, config, lang) {
   return {past, main, next: next.slice(0, count), team};
 }
 
-export function standingText(match, side, t) {
+export function standingText(match, side, t, lang = 'en') {
   if (!match) return '';
-  const rank = match[`${side}_rank`];
-  if (rank !== undefined && rank !== null) {
-    const points = match[`${side}_points`];
-    const pts = (points !== undefined && points !== null) ? ` · ${points} ${t('team.pts')}` : '';
-    return `#${rank}${pts}`;
+  const rank = String(match[`${side}_rank`] ?? '').trim();
+  if (/^[1-9]\d*$/.test(rank)) {
+    const position = lang === 'pt' ? `${rank}.º` : `#${rank}`;
+    const points = String(match[`${side}_points`] ?? '').trim();
+    return /^-?\d+$/.test(points) ? `${position} · ${points} ${t('team.pts')}` : position;
   }
   const summary = match[`${side}_standing_summary`];
   return (summary && summary !== 'N/A') ? summary : '';

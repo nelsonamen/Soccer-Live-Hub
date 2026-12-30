@@ -136,7 +136,8 @@ test('preview retains active team, settings and competition while HA recreates i
     await expect(ed.locator('[data-key='+key+'] option')).toHaveCount(6);
     await ed.locator('[data-key='+key+']').selectOption(key==='previous_count'?'0':'2');
   }
-  await ed.locator('[data-key=hide_broadcasts]').click();
+  await expect(ed.locator('.panel [role=switch]')).toHaveCount(1);
+  await expect(ed.locator('[data-key=hide_broadcasts]')).toHaveCount(0);
   await ed.locator('[data-tab=standings]').click();
   await expect(ed.locator('[role=switch]')).toHaveCount(3);
   await expect(ed.locator('[data-key=highlight]')).toBeChecked();
@@ -148,12 +149,32 @@ test('preview retains active team, settings and competition while HA recreates i
   await expect(wrapper(page).locator('soccer-live-standings')).toHaveCount(1);
   expect(await page.evaluate(()=>[preview._activeTeam,preview._getModules().at(-1).selected_group,
     saved.teams[1].previous_count,saved.teams[1].upcoming_count,saved.teams[1].hide_broadcasts,saved.teams[1].show_form,
-    dashboard._activeTeam])).toEqual(['Portugal','Group B',0,2,true,false,'FC Porto']);
+    dashboard._activeTeam])).toEqual(['Portugal','Group B',0,2,undefined,false,'FC Porto']);
   await ed.locator('[data-tab=team]').click();
   await ed.locator('[data-key=show_matches]').click();
   await expect(ed.locator('[data-key=previous_count]')).toHaveCount(0);
   await expect(wrapper(page).locator('soccer-live-standings')).toHaveCount(1);
   await expect(ed.locator('[name=layout],[name=entity],soccer-live-standings-editor')).toHaveCount(0);
+});
+
+test('opening a card leaves old YAML untouched and a visual edit discards only TV settings',async({page})=>{
+  const ed=ui(page);
+  await page.evaluate(()=>{
+    const old={broadcast:'Channel A',broadcast_entity:'sensor.tv',hide_broadcasts:false};
+    window.saved={...saved,...old,teams:[{id:'437',...old,overrides:{
+      'por.1':{hide_broadcasts:true},'por.taca.portugal':{selected_group:'Group A',...old},
+    }}]};
+    editor.setConfig(saved);
+  });
+  await ed.locator('[data-team="437"] .summary').click();
+  await expect(ed.locator('.panel .note,[data-key=hide_broadcasts]')).toHaveCount(0);
+  expect(await page.evaluate(()=>saved.teams[0].overrides['por.1'].hide_broadcasts)).toBe(true);
+  await ed.locator('[data-key=previous_count]').selectOption('3');
+  await page.evaluate(()=>{recreate()});
+  expect(await page.evaluate(()=>saved.teams)).toEqual([
+    {id:'437',previous_count:3,overrides:{'por.taca.portugal':{selected_group:'Group A'}}},
+  ]);
+  expect(await page.evaluate(()=>JSON.stringify(saved))).not.toContain('broadcast');
 });
 
 test('line only changes the wrapper, with team, theme, HEX, invalid input and no line',async({page})=>{
