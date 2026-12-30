@@ -7,6 +7,10 @@
 
 Follow live scores, fixtures and standings from ESPN in Home Assistant. One download includes the integration and dashboard card. No API key required.
 
+The Hub manages teams, competitions and shared data. The card controls what appears on each dashboard. ESPN coverage varies by competition and phase.
+
+**Requirements** — Home Assistant 2026.6 or later, HACS (Marketplace) and internet access to ESPN. The card is registered automatically.
+
 ## Quick start
 
 1. **Install via HACS (Marketplace).** Download **Soccer Live Hub** and restart Home Assistant.
@@ -25,15 +29,45 @@ The Hub automatically follows every competition ESPN lists for your team. To cho
 
 For example, select **Portugal**, turn off **Automatic mode**, tick only **UEFA Nations League** and save. New competitions stay unchecked.
 
-## On your dashboard
+## Configure each card
 
-- **Matches** — Tap a fixture for lineups, events and statistics when available.
-- **Standings** — Browse tables, groups and knockout rounds. Tap a team for form and fixtures.
+A new card starts with all the teams in the Hub. Under **Teams on this card**, use the arrows to reorder teams and the bin to remove one from this card. **Add team** lists only Hub teams that are missing from the card.
 
-Use the visual editor to choose tabs or a stacked layout. The card supports English and European Portuguese.
+Expand a team to edit its three tabs.
+
+| Tab | What you can change |
+| --- | --- |
+| **Matches** | Show or hide matches, choose 0–5 previous and upcoming fixtures independently (5 each by default) and hide TV channels. |
+| **Standings** | Highlight your team, show recent form and display goals per team. Choose a group when the competition has several. |
+| **Competitions** | Reorder the competitions supplied by the Hub. Tables and knockout rounds appear automatically when available. |
+
+Open **General settings** for the title, subtitle, Home Assistant, light or dark appearance, and navigation logos. **Top line colour** can follow the Home Assistant theme or the active team, use a custom HEX colour such as `#008ABD`, or be hidden. If ESPN provides no valid team colour, the theme colour takes over. The line leaves scores, buttons and tables unchanged.
+
+## One Hub, independent cards
+
+Use a combined FC Porto and Portugal card on the living room dashboard and a Portugal-only card on your phone. Each keeps its own order, preferences and colours. Both read the same sensors.
+
+- **Add a team in the Hub** and it becomes available under **Add team** on existing cards.
+- **Remove a team in the Hub** and it disappears from every card. Removing it in the editor only affects the current card.
+- **Change competitions in the Hub** and the relevant tabs update automatically. A temporary outage keeps saved choices intact. The status under the team list indicates when some or all data is unavailable.
+
+## On the dashboard
+
+Select a fixture to see available lineups, events and statistics. Open the calendar to see the competition schedule. Select a team in the standings for its recent form and fixtures.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nelsonamen/Soccer-Live-Hub/main/images/card-preview.png" width="320" alt="Sample FC Porto dashboard with competition tabs, recent results and upcoming matches">
+  <img src="docs/images/matches.png" width="300" alt="FC Porto match results, next opponent, kickoff time and upcoming fixtures">
+  <img src="docs/images/standings.png" width="300" alt="Primeira Liga table with FC Porto highlighted and recent form under every team">
 </p>
+
+<p align="center">
+  <img src="docs/images/editor.png" width="400" alt="Card editor with general settings, automatic team colour, team logos, move and remove buttons, Matches, Standings, Competitions and Add team">
+</p>
+
+These screenshots use a saved ESPN data sample. The card follows Home Assistant in English or European Portuguese, with English as the fallback.
+
+## Existing cards
+
+The card reads previous module configurations automatically. Navigation now uses tabs, including for previously stacked cards. Different settings for the same team in different competitions are preserved. Changing a team option replaces only that option across competitions. Saving a visual edit stores the team configuration. Opening a dashboard does not rewrite it.
 
 [YAML examples](CARDS.yaml) · [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/nelsonamen/Soccer-Live-Hub/issues) · [Credits](NOTICE.md) · [GPL-3.0](LICENSE) · [Buy me a coffee](https://www.buymeacoffee.com/nelsonamen)

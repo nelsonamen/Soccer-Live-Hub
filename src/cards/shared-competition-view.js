@@ -12,7 +12,7 @@ function tableFor(states, attrs, config) {
     const other = states[config.groups_entity]?.attributes;
     return sameEdition(attrs,other) && other || attrs;
   }
-  if (attrs.standings_groups?.length || !attrs.league_slug || !attrs.config_entry_id) return attrs;
+  if (config.hub_bound || attrs.standings_groups?.length || !attrs.league_slug || !attrs.config_entry_id) return attrs;
   for (const id in states) {
     const candidate = states[id]?.attributes;
     if (candidate?.sensor_type === 'standings' && attrs.league_slug === candidate.league_slug
@@ -31,7 +31,7 @@ export function competitionView(states, config) {
   const attrs = states[config.entity]?.attributes;
   if (!attrs) return null;
   const table = tableFor(states, attrs, config);
-  const calendar = standingsSource(states, attrs, config.matches_entity);
+  const calendar = config.hub_bound && !config.matches_entity ? attrs : standingsSource(states, attrs, config.matches_entity);
   const source = sameEdition(table, calendar) ? calendar : attrs;
   const additional = states[config.rounds_entity]?.attributes;
   const inputs = [table, source, additional, config.season, config.filter_competition,

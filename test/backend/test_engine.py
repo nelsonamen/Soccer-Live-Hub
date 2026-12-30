@@ -927,3 +927,41 @@ def test_stop_domestic_search_for_each_resolved_date_and_retry_failed_lookups():
         assert sorted(client.tables) == [("por.1", "20261217"), ("por.1", "20261218")]
 
     asyncio.run(scenario())
+
+
+def test_profile_uses_existing_schedule_and_respects_user_label():
+    class Profiles(Sample):
+        def __init__(self):
+            super().__init__()
+            self.calls = []
+            self.color = "0078aA"
+
+        async def schedule(self, team_id, future, ttl):
+            self.calls.append((team_id, future))
+            return {
+                **await super().schedule(team_id, future, ttl),
+                "team": {
+                    "id": team_id,
+                    "displayName": "New name",
+                    "color": self.color,
+                    "logos": [{"href": "crest.png"}],
+                },
+            }
+
+    async def scenario():
+        client = Profiles()
+        engine = Engine(client)
+        result, _ = await engine.refresh({"teams": [{**PORTO, "label": "My team"}]})
+        row = result["team:437"]
+        assert row["team_name"] == "New name"
+        assert row["team_label"] == "My team"
+        assert row["team_color"] == "#0078aA"
+        assert row["team_logo"] == "crest.png"
+        assert sorted(client.calls) == [("437", False), ("437", True)]
+        client.color = "#123456;invalid"
+        engine.expiry.clear()
+        result, _ = await engine.refresh({"teams": [PORTO]})
+        assert result["team:437"]["team_color"] is None
+        assert result["team:437"]["team_label"] == "New name"
+
+    asyncio.run(scenario())

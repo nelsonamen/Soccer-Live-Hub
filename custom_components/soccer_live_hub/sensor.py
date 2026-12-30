@@ -48,7 +48,13 @@ class HubSensor(CoordinatorEntity, SensorEntity):
         "stale",
     ]
     _unrecorded_attributes = frozenset(
-        {"matches", "previous_matches", "upcoming_matches", "standings_groups"}
+        {
+            "matches",
+            "previous_matches",
+            "upcoming_matches",
+            "standings_groups",
+            "hub_team_ids",
+        }
     )
 
     def __init__(self, coordinator, key):
@@ -90,9 +96,14 @@ class HubSensor(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         attrs = self.coordinator.data.get(self.unique_id, {})
+        entry = self.coordinator.config_entry
         return {
             **attrs,
             "hub_domain": DOMAIN,
-            "config_entry_id": self.coordinator.config_entry.entry_id,
+            "config_entry_id": entry.entry_id,
+            # Distinguish a missing feed from a team removed in Configure.
+            "hub_team_ids": [t["id"] for t in entry.options.get("teams", [])],
+            "hub_degraded": self.coordinator.engine.degraded,
+            "followed": attrs.get("league_slug") in entry.options.get("leagues", []),
             "detail_service": f"{DOMAIN}.{DETAIL}",
         }

@@ -1,6 +1,48 @@
 # Soccer Live Hub performance audit
 
-The baseline is the local build of v4.2.1 at `0b357cc`. The comparison uses the optimized working tree before the version bump to v4.2.2, with the same dashboard configuration and sensor contract. The measurements and bundle hash below describe that pre-release benchmark on one Windows machine. No code was deployed to Home Assistant.
+These measurements use local builds on Windows. The historical comparison
+below uses v4.2.1 at `0b357cc` and the working tree before the v4.2.2 version
+bump. Each comparison uses the same dashboard and sensor fixtures for both
+builds. No code was deployed to Home Assistant.
+
+## Team configuration in v5
+
+The Hub adds team IDs, logos, names and valid colours to the existing state
+contract. Profiles reuse the two schedule responses already fetched for
+discovery. The client never polls ESPN. A shared weak cache indexes the Hub
+entities by the Home Assistant registry and state snapshot. With no registry,
+the card falls back to the state attributes. Only the active view is mounted.
+
+Each card stores its own `teams` list. Competition order affects presentation
+only. The Hub supplies membership. A missing feed is distinct from a
+team absent from the Hub roster. Entry ID, competition slug and season keep
+calendars and tables together. Phase detection uses the same cached competition
+view for navigation and display.
+
+Legacy settings are read without mutating Lovelace. Per-competition differences
+are stored under `overrides` by slug. A team-wide edit clears that field alone.
+Unresolved legacy bindings are retained while Home Assistant starts. Changes
+to `top_line` and `top_line_color` update only the wrapper's `--slh-top-line`.
+
+### Local Chromium comparison
+
+`scripts/benchmark-card.mjs` ran nine interleaved samples per build in
+Chromium 149 after warm-up. The fixture includes two teams, 306 fixtures
+and 2,000 unrelated states. Both builds received the same legacy configuration.
+
+| Metric | v4.3.0 | v5.0.0 candidate |
+| --- | ---: | ---: |
+| JavaScript bytes | 310,878 | 300,628 |
+| Gzip bytes at level 9 | 89,965 | 89,917 |
+| Median initial render | 62.5 ms | 58.3 ms |
+| Median for 10 live updates | 9.7 ms | 10.7 ms |
+| Median competition switch | 3.5 ms | 2.3 ms |
+| Median for 10 unrelated updates | 0.8 ms | 0.8 ms |
+| Calendar renders on unrelated updates | 0 | 0 |
+
+The local run showed a small increase in live update time alongside a faster
+initial render. Timing varies by machine. These samples exclude ESPN latency
+and Home Assistant startup.
 
 ## Dialogs and kickoff times after v4.2.2
 

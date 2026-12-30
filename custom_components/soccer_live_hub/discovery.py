@@ -38,12 +38,18 @@ def identify(event, catalog):
     return None
 
 
-async def discover(client, team, catalog, ttl):
+async def discover(client, team, catalog, ttl, *, profile=None):
     team_id = team["id"]
     past, future = await asyncio.gather(
         *(client.schedule(team_id, flag, ttl) for flag in (False, True))
     )
     origin = team.get("slug", "")
+    # Both schedules already contain the ESPN team. Reuse it even on cache hits.
+    if profile is not None:
+        for feed in (past, future):
+            source = feed.get("team") or {}
+            if isinstance(source, dict) and str(source.get("id")) == team_id:
+                profile.update({k: v for k, v in source.items() if v})
     # Always consult both TTLs. A replacement of either feed, a new catalogue
     # or a different selection invalidates the pair. Do not retain evicted feeds.
     cacheable = isinstance(past, CachedFeed) and isinstance(future, CachedFeed)

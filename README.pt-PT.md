@@ -7,6 +7,10 @@
 
 Acompanha os resultados em direto, os próximos jogos e as classificações da ESPN no Home Assistant. A integração e o cartão instalam-se em conjunto. Não precisas de uma chave de API.
 
+O Hub gere as equipas, as competições e os dados partilhados. O cartão define o que aparece em cada painel. A cobertura da ESPN varia conforme a prova e a fase.
+
+**Requisitos** — Home Assistant 2026.6 ou posterior, HACS (Marketplace) e acesso à Internet para consultar a ESPN. A integração regista o cartão automaticamente.
+
 ## Instalação
 
 1. **Instala pelo HACS (Marketplace).** Descarrega o **Soccer Live Hub** e reinicia o Home Assistant.
@@ -25,15 +29,45 @@ Por predefinição, o Soccer Live Hub acompanha todas as competições que a ESP
 
 Por exemplo, escolhe **Portugal**, desativa o **Modo automático**, marca apenas **Liga das Nações** e guarda. As novas competições ficam por selecionar.
 
-## No teu painel
+## Configurar cada cartão
 
-- **Jogos** — Toca num jogo para veres os alinhamentos, os eventos e as estatísticas disponíveis.
-- **Classificação** — Consulta tabelas, grupos e eliminatórias. Toca numa equipa para veres a forma recente e os próximos jogos.
+Um cartão novo começa com todas as equipas do Hub. Em **Equipas do cartão**, usa as setas para mudar a ordem e o caixote do lixo para retirar uma equipa deste cartão. **Adicionar equipa** só mostra as equipas do Hub que ainda não estão no cartão.
 
-No editor visual, podes organizar os módulos por separadores ou em pilha. O cartão está disponível em português de Portugal e inglês.
+Expande uma equipa para acederes aos três separadores.
+
+| Separador | O que podes alterar |
+| --- | --- |
+| **Jogos** | Mostrar ou ocultar jogos, escolher de 0 a 5 jogos anteriores e de 0 a 5 próximos jogos (5 de cada por predefinição) e ocultar canais de TV. |
+| **Classificação** | Destacar a tua equipa, ver a forma recente e mostrar os golos por equipa. Podes escolher um grupo quando a prova tem vários. |
+| **Competições** | Ordenar as provas fornecidas pelo Hub. A classificação e as eliminatórias aparecem automaticamente quando há dados. |
+
+Abre **Configurações gerais** para definires o título, o subtítulo, a aparência do Home Assistant, clara ou escura, e os logótipos na navegação. Em **Cor da linha superior**, escolhe a cor do tema, a cor da equipa ativa ou uma cor HEX como `#008ABD`. Também podes ocultar a linha. Se a ESPN não fornecer uma cor válida para a equipa, a linha usa a cor do tema. Os resultados, os botões e as tabelas mantêm as suas cores.
+
+## Um Hub, cartões independentes
+
+Podes ter um cartão com o FC Porto e Portugal no painel da sala e outro só com Portugal no telemóvel. Cada um mantém a sua ordem, preferências e cores. Ambos usam os mesmos sensores.
+
+- **Ao adicionares uma equipa no Hub**, ela fica disponível em **Adicionar equipa** nos cartões existentes.
+- **Ao removeres uma equipa no Hub**, ela desaparece de todos os cartões. Se a retirares no editor, só alteras esse cartão.
+- **Ao mudares as competições no Hub**, os separadores acompanham a alteração. As falhas temporárias mantêm as escolhas guardadas. O estado junto à lista de equipas indica quando faltam alguns ou todos os dados.
+
+## No painel
+
+Toca num jogo para veres os alinhamentos, eventos e estatísticas disponíveis. Abre o calendário para consultares os jogos da competição. Na classificação, toca numa equipa para veres a forma recente e os próximos jogos.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/nelsonamen/Soccer-Live-Hub/main/images/card-preview-pt-PT.png" width="320" alt="Exemplo do cartão de Portugal com a Liga das Nações selecionada, os resultados recentes e o próximo jogo">
+  <img src="docs/images/matches-pt-PT.png" width="300" alt="Resultados do FC Porto, próximo adversário, hora de início e jogos seguintes">
+  <img src="docs/images/standings-pt-PT.png" width="300" alt="Classificação da Primeira Liga com o FC Porto em destaque e a forma recente de cada equipa">
 </p>
+
+<p align="center">
+  <img src="docs/images/editor-pt-PT.png" width="400" alt="Editor com configurações gerais, cor automática da equipa, emblemas, botões de ordenação e remoção, separadores Jogos, Classificação e Competições e botão Adicionar equipa">
+</p>
+
+As capturas usam uma amostra guardada de dados da ESPN. O cartão acompanha o idioma do Home Assistant em português de Portugal e inglês. Usa o inglês como idioma de reserva.
+
+## Cartões existentes
+
+O cartão lê automaticamente as configurações anteriores por módulos. A navegação passa a usar separadores, incluindo nos cartões que estavam em pilha. Se tinhas preferências diferentes por competição, estas mantêm-se. Ao alterares uma opção da equipa, só essa opção passa a ser comum a todas as provas. A nova configuração é guardada quando gravas uma alteração no editor visual. Abrir o painel não reescreve a configuração.
 
 [Exemplos YAML](CARDS.yaml) · [Notas de atualização](CHANGELOG.md) · [Comunicar um problema](https://github.com/nelsonamen/Soccer-Live-Hub/issues) · [Créditos](NOTICE.md) · [GPL-3.0](LICENSE) · [Oferece-me um café](https://www.buymeacoffee.com/nelsonamen)

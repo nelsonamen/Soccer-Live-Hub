@@ -48,6 +48,8 @@ async def test_install_manage_and_unload(hass, enable_custom_integrations):
             if s.attributes.get("hub_domain") == DOMAIN
         ]
         assert len(states) == 4
+        assert all(list(s.attributes["hub_team_ids"]) == ["437"] for s in states)
+        assert not any(s.attributes["hub_degraded"] for s in states)
         assert (
             hass.states.get("sensor.soccer_live_hub_fc_porto_team").attributes[
                 "team_id"

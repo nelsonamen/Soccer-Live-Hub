@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 
 from .api import TABLE, Unavailable, parsed_feed, valid_rows
 from .discovery import discover
-from .parsers import details, logo, match, standings
+from .parsers import details, logo, match, standings, team_color
 
 
 def interval(matches, now):
@@ -339,9 +339,16 @@ class Engine:
         self.available_competitions = {
             k: v for k, v in self.available_competitions.items() if k in team_keys
         }
+        profiles = {t["id"]: {} for t in teams}
         results = await asyncio.gather(
             *(
-                discover(self.client, t, catalog, self._schedule_ttl(t["id"]))
+                discover(
+                    self.client,
+                    t,
+                    catalog,
+                    self._schedule_ttl(t["id"]),
+                    profile=profiles[t["id"]],
+                )
                 for t in teams
             ),
             return_exceptions=True,
@@ -508,20 +515,29 @@ class Engine:
             ]
             previous = [m for m in reversed(ordered) if m["state"] == "post"]
             upcoming = [m for m in ordered if m["state"] != "post"]
+            profile = profiles[team["id"]]
+            old_team = self.snapshot.get(key, {})
+            name = (
+                profile.get("displayName") or old_team.get("team_name") or team["name"]
+            )
+            crest = logo(profile)
+            color = team_color(profile)
+            for game in reversed(ordered):
+                if crest and color:
+                    break
+                side = "home" if game["home_id"] == team["id"] else "away"
+                if game[side + "_id"] != team["id"]:
+                    continue
+                crest = crest or game.get(side + "_logo")
+                color = color or game.get(side + "_color")
             output[key] = {
                 "sensor_type": "team_matches_mixed",
                 "team_id": team["id"],
-                "team_name": team["name"],
-                "team_label": team.get("label") or team["name"],
-                "team_logo": next(
-                    (
-                        m.get(side + "_logo")
-                        for m in ordered
-                        for side in ("home", "away")
-                        if m[side + "_id"] == team["id"] and m.get(side + "_logo")
-                    ),
-                    "",
-                ),
+                "team_name": name,
+                "team_label": team.get("label") or name,
+                "team_logo": crest or old_team.get("team_logo", ""),
+                "team_color": color
+                or (old_team.get("team_color") if key in stale else None),
                 "competition_code": team.get("slug", ""),
                 "competitions": active,
                 "stale": key in stale,

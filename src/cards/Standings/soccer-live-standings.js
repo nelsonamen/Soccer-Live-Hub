@@ -260,13 +260,11 @@ class SoccerLiveStandingsCard extends LitElement {
   }
 
   getCardSize() { return 5; }
-  static getConfigElement() { return document.createElement("soccer-live-standings-editor"); }
-  static getStubConfig() {
-    return {
-      entity: "sensor.soccer_live_standings_",
-      selected_group: '',
-      show_event_toasts: false,
-    };
+  _highlighted(row) {
+    if (!this.highlightTeam) return false;
+    return this._config.team_id != null && row.team_id != null
+      ? String(this._config.team_id) === String(row.team_id)
+      : teamMatchesName(row.team_name, this._config.team_name || this.highlightTeam);
   }
 
   _getZoneConfig() {
@@ -427,7 +425,7 @@ class SoccerLiveStandingsCard extends LitElement {
     const seasonName = leagueAbbr && stateObj.attributes.league_name
       ? rawSeasonName.replace(stateObj.attributes.league_name, leagueAbbr).trim()
       : rawSeasonName;
-    const showAllGroups = !this.selectedGroup && standingsGroups.length > 1;
+    const showAllGroups = standingsGroups.length > 1 && !standingsGroups.some(g=>g.name===this.selectedGroup);
     const standingsGroup = this._currentGroup(standingsGroups);
     const visibleGroups = showAllGroups ? standingsGroups : [standingsGroup].filter(Boolean);
     const sortedGroups = visibleGroups.map(g => {
@@ -435,7 +433,7 @@ class SoccerLiveStandingsCard extends LitElement {
       return {name: g.name, standings: this._sortStandings(g.standings || [], scoped)};
     });
     if (showAllGroups && this.highlightTeam) {
-      const mine = sortedGroups.findIndex(g=>g.standings.some(r=>teamMatchesName(r.team_name,this.highlightTeam)));
+      const mine = sortedGroups.findIndex(g=>g.standings.some(r=>this._highlighted(r)));
       if (mine > 0) sortedGroups.unshift(...sortedGroups.splice(mine,1));
     }
     this._teamDialog.bindTable(sortedGroups, this._formIndex);
@@ -497,7 +495,7 @@ class SoccerLiveStandingsCard extends LitElement {
         </thead>
         <tbody>
           ${standings.map(team => {
-            const isHighlighted = this.highlightTeam && teamMatchesName(team.team_name, this.highlightTeam);
+            const isHighlighted = this._highlighted(team);
             const num = (v) => {
               if (v === null || v === undefined || v === '') return null;
               const n = parseInt(String(v).replace('+', ''), 10);

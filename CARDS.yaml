@@ -1,60 +1,40 @@
-# Copy one YAML document into a Manual card. Replace the entity IDs.
-# The same mixed team calendar can be used in several competitions.
+# Optional YAML examples. The visual editor selects teams and fills in their IDs.
+# Copy one document. Use team IDs from your Hub. No entity names are required.
 type: custom:soccer-live-hub
 title: Football
-layout: tabs
+subtitle: Soccer Live Hub
 appearance: ha
-modules:
-  - id: league_games
-    type: team
-    entity: sensor.example_team_matches
-    team: FC Porto
-    league_slug: por.1
-    category: Primeira Liga
-    previous_count: 5
-    upcoming_count: 5
+show_tab_logos: true
+top_line: team
+teams:
+  - id: "437"
+    # Order only. The Hub controls which competitions appear.
+    competitions: [por.1, uefa.champions, por.taca.portugal]
+    show_matches: true
+    previous_count: 2
+    upcoming_count: 2
     hide_broadcasts: false
-    # broadcast_entity: sensor.example_tv_channel
-  - id: league_table
-    type: standings
-    entity: sensor.example_standings
-    matches_entity: sensor.example_league_matches
-    team: FC Porto
-    league_slug: por.1
-    category: Primeira Liga
     highlight: true
     show_form: true
     show_goals_for: false
-  - id: cup_games
-    type: team
-    entity: sensor.example_team_matches
-    team: FC Porto
-    league_slug: por.taca.portugal
-    category: Taça de Portugal
-    previous_count: 2
-    upcoming_count: 0
-  - id: cup_rounds
-    type: standings
-    entity: sensor.example_cup_matches
-    team: FC Porto
-    league_slug: por.taca.portugal
-    category: Taça de Portugal
+  - id: "482"
 ---
-# Group standings and knockout rounds share the same competition calendar.
+# A separate card for Portugal with a custom top line.
 type: custom:soccer-live-hub
-layout: stack
+title: Portugal
 appearance: dark
-modules:
-  - id: tournament
-    type: standings
-    entity: sensor.example_competition_standings
-    matches_entity: sensor.example_competition_matches
-    team: Portugal
+top_line: custom
+top_line_color: "#008ABD"
+teams:
+  - id: "482"
+    previous_count: 0
+    upcoming_count: 3
+    hide_broadcasts: true
 ---
-# All competitions enabled for this team in the integration.
+# Standings and knockout rounds only. Other top_line options are theme and team.
 type: custom:soccer-live-hub
-modules:
-  - id: games
-    type: team
-    entity: sensor.example_team_matches
-    all_competitions: true
+top_line: none
+teams:
+  - id: "437"
+    show_matches: false
+    show_goals_for: true

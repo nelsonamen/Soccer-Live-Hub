@@ -1,6 +1,13 @@
+import {HubDirectory,teamConfig,generatedModules} from '../../src/cards/shared-hub.js';
+function newModules(states) {
+  const hub = new HubDirectory();
+  hub.update({states});
+  return generatedModules(teamConfig({},hub),hub);
+}
+const groups = [{name:'League',standings:[{team_name:'FC Porto'}]}];
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchCount, normalizeHubConfig, suggestedModules, visibleModules } from '../../src/cards/shared-modules.js';
+import { matchCount, normalizeHubConfig, visibleModules } from '../../src/cards/shared-modules.js';
 import { matchWindow, standingFixtures } from '../../src/cards/shared-standing.js';
 import { competitionView } from '../../src/cards/shared-competition-view.js';
 
@@ -28,7 +35,7 @@ test('upgrade merges old tabs in scope, keeps explicit settings, is immutable an
   const config = normalizeHubConfig({layout:'stack', modules});
   assert.deepEqual(modules, before);
   assert.deepEqual(normalizeHubConfig(config), config);
-  assert.equal(config.layout, 'stack');
+  assert.ok(!('layout' in config));
   assert.deepEqual(config.modules.map(m => m.id), ['c','d','e']);
   assert.deepEqual(config.modules[0], {...base,id:'c',type:'team',title:'Os azuis',previous_count:0,
     upcoming_count:5,broadcast_entity:'sensor.tv'});
@@ -123,9 +130,10 @@ test('league titles and league phases do not turn a calendar into a knockout rou
 test('new dashboards pair a tracked team with its own calendar or table in the same entry', () => {
   const states = {'sensor.club':state(mixed),
     'sensor.other':state({...league,sensor_type:'standings',config_entry_id:'elsewhere'}),
-    'sensor.table':state({...league,sensor_type:'standings'}),
-    'sensor.cup':state({league_slug:'uefa.champions',sensor_type:'match_day'})};
-  assert.deepEqual(suggestedModules(states).map(m => [m.type,m.entity,m.league_slug]),[
+    'sensor.table':state({...league,sensor_type:'standings',standings_groups:groups}),
+    'sensor.cup':state({league_slug:'uefa.champions',sensor_type:'match_day',
+      matches:[game(1,'pre',{league_slug:'uefa.champions',season_info:'Final'})]})};
+  assert.deepEqual(newModules(states).map(m => [m.type,m.entity,m.league_slug]),[
     ['team','sensor.club','por.1'], ['standings','sensor.table','por.1'],
     ['team','sensor.club','uefa.champions'], ['standings','sensor.cup','uefa.champions'],
   ]);
@@ -162,9 +170,9 @@ test('suggestions use the active competitions even when the initial league is ex
   const states = {
     'sensor.porto':state({...mixed,selected_competitions:['uefa.champions'],competitions:[mixed.competitions[1]]}),
     'sensor.origin':state({...league,sensor_type:'standings'}),
-    'sensor.champions':state({league_slug:'uefa.champions',sensor_type:'standings'}),
+    'sensor.champions':state({league_slug:'uefa.champions',sensor_type:'standings',standings_groups:groups}),
   };
-  assert.deepEqual(suggestedModules(states).map(m => m.entity),['sensor.porto','sensor.champions']);
+  assert.deepEqual(newModules(states).map(m => m.entity),['sensor.porto','sensor.champions']);
   const modules = [{type:'team',league_slug:'por.1'},{type:'standings',entity:'sensor.origin'}];
   assert.deepEqual(visibleModules(modules,states,'FC Porto',()=>'sensor.porto'),[]);
 });

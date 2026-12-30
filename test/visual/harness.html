@@ -203,17 +203,14 @@
 
     if (mode === "editor") {
       const editor = document.createElement("soccer-live-hub-editor");
+      const shared = {hub_domain:'soccer_live_hub',config_entry_id:'example',hub_team_ids:['1']};
+      Object.assign(hass.states['sensor.preview_team'].attributes, shared, {
+        sensor_type:'team_matches_mixed',team_id:'1',competitions:[{slug:'uefa.champions',name:'UEFA Champions League'}],
+      });
+      Object.assign(hass.states['sensor.preview_standings'].attributes, shared, {league_slug:'uefa.champions'});
       editor.setConfig({
-        type: "custom:soccer-live-hub",
-        title: "Desporto",
-        subtitle: "Futebol",
-        layout: "tabs",
-        appearance: config.appearance || "ha",
-        language: config.language || "pt",
-        modules: [
-          { id: "m1", type: "team", title: "Próximo Jogo", entity: "sensor.preview_team" },
-          { id: "m2", type: "bracket", title: "Chave", entity: "sensor.preview_bracket", groups_entity: "sensor.preview_standings" },
-        ],
+        ...customElements.get('soccer-live-hub').getStubConfig(hass),
+        appearance:config.appearance || 'ha',
       });
       editor.hass = hass;
       target.appendChild(editor);

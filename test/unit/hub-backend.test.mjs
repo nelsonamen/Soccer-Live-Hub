@@ -1,6 +1,7 @@
+import {HubDirectory} from '../../src/cards/shared-hub.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { discoverSoccerModels, discoverSoccerTeams } from '../../src/cards/editor-helper.js';
+import { discoverSoccerModels } from '../../src/cards/editor-helper.js';
 import { competitionSchedule } from '../../src/cards/shared-standing.js';
 import { requestMatchDetails } from '../../src/cards/shared-detail-loader.js';
 
@@ -13,13 +14,15 @@ test('renamed team, shared calendars and per-card choices', () => {
     'sensor.en': state('match_day','eng.1',{matches:[{}]}),
     'sensor.pt': state('match_day','por.1',{matches:[{}]}),
     'sensor.table': state('standings','por.1'),
-    'sensor.renamed': state('team_matches_mixed', '', {team_name:'FC Porto',competitions:[{slug:'por.1'}]})
+    'sensor.renamed': state('team_matches_mixed', '', {team_id:'437',team_name:'FC Porto',competitions:[{slug:'por.1'}]})
   };
   const models = discoverSoccerModels({states},{team:'FC Porto'});
   assert.equal(models.match_model, 'sensor.renamed');
   assert.equal(models.standings_model, 'sensor.table');
   assert.equal(competitionSchedule(states, states['sensor.table'].attributes), states['sensor.pt'].attributes);
-  assert.equal(discoverSoccerTeams({states}).length, 1);
+  const hub = new HubDirectory();
+  hub.update({states});
+  assert.equal(hub.teams.size, 1);
   assert.equal(discoverSoccerModels({states},{team:'FC Porto',standings_model:'sensor.other'}).standings_model,'sensor.other');
 });
 

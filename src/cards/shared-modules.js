@@ -73,7 +73,7 @@ function compatible(a, b) {
 }
 
 export function normalizeHubConfig(config = {}) {
-  const { card_type, modules, ...rest } = config || {};
+  const { card_type, modules, layout, ...rest } = config || {};
   const input = Array.isArray(modules) ? modules : card_type
     ? [{ ...rest, type: card_type, id: 'legacy_card', title: '' }] : [];
   const entries = [];
@@ -132,36 +132,4 @@ export function visibleModules(modules, states, defaultTeam, resolve = m => m.en
     }
     return !slug || team.selected_competitions.includes(slug);
   });
-}
-
-// Suggest a ready-to-use card once. Never regenerate saved user selections.
-export function suggestedModules(states = {}) {
-  const sensors = Object.entries(states).filter(([, state]) => state.attributes?.hub_domain === 'soccer_live_hub');
-  const modules = [];
-  for (const [entity,{attributes: team}] of sensors) {
-    if (team.sensor_type !== 'team_matches_mixed') continue;
-    const competitions = [...(team.competitions || [])].sort((a,b) =>
-      Number(b.slug === team.competition_code) - Number(a.slug === team.competition_code));
-    for (const competition of competitions) {
-      const slug = competition.slug;
-      const base = {team:team.team_label || team.team_name,league_slug:slug};
-      const id = entity + '_' + slug;
-      modules.push({...base, id, entity, type:'team'});
-      const related = type => sensors.find(([, {attributes:a}]) => a.sensor_type === type && a.league_slug === slug
-        && a.config_entry_id === team.config_entry_id)?.[0];
-      const table = related('standings');
-      const calendar = related('match_day');
-      if (table || calendar) modules.push({...base, id:id+'_standings', type:'standings', entity:table || calendar});
-    }
-    if (!competitions.length) modules.push({type:'team',entity,team:team.team_name,id:entity});
-  }
-  if (!modules.length) {
-    const seen = new Set();
-    for (const [entity,{attributes:a}] of sensors) {
-      if (!a.league_slug || seen.has(a.league_slug) || !['standings','match_day'].includes(a.sensor_type)) continue;
-      seen.add(a.league_slug);
-      modules.push({type:'standings',entity,id:entity,league_slug:a.league_slug});
-    }
-  }
-  return modules;
 }

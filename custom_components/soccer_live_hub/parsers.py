@@ -11,6 +11,11 @@ def logo(team):
     )
 
 
+def team_color(team):
+    value = str(team.get("color", "")).removeprefix("#")
+    return "#" + value if re.fullmatch("[a-fA-F0-9]{6}", value) else None
+
+
 def score(value):
     if isinstance(value, dict):
         return value.get("displayValue", value.get("value"))
@@ -93,16 +98,13 @@ def match(event, league):
                     "short_name": athlete.get("shortName"),
                     "value": leader.get("displayValue"),
                 }
-        color = str(team.get("color", "")).lstrip("#")
         item.update(
             {
                 side + "_id": str(team["id"]),
                 side + "_team": team.get("displayName"),
                 side + "_abbrev": team.get("abbreviation"),
                 side + "_logo": logo(team),
-                side + "_color": "#" + color
-                if re.fullmatch("[a-fA-F0-9]{6}", color)
-                else None,
+                side + "_color": team_color(team),
                 side + "_score": score(row.get("score"))
                 if kind["state"] != "pre"
                 else "",

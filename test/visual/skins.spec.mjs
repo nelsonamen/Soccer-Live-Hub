@@ -16,175 +16,6 @@ async function open(page, params = {}) {
 
 const target = (page) => page.locator('#target');
 
-test('changing team competitions updates tabs and stacks without rewriting the dashboard', async ({page}) => {
-  const errors = await open(page, {mode:'hub', lang:'pt-PT'});
-  const result = await page.evaluate(() => {
-    const team = 'Portugal', entity = 'sensor.portugal';
-    const modules = [
-      {id:'world',type:'team',entity,team,category:'Mundial',league_slug:'fifa.world'},
-      {id:'group',type:'standings',entity:'sensor.world',team,category:'Mundial',league_slug:'fifa.world'},
-      {id:'nations',type:'team',entity,team,category:'Liga das Nações',league_slug:'uefa.nations'},
-    ];
-    const competitions = modules.filter(m => m.type === 'team').map(m => ({slug:m.league_slug,name:m.category}));
-    const state = selected => ({
-      ...window.__previewHass, language:'pt-PT', states:{
-        [entity]:{state:'empty', attributes:{
-          team_name:team, team_id:'482', hub_domain:'soccer_live_hub', config_entry_id:'example',
-          sensor_type:'team_matches_mixed', selected_competitions:selected,
-          competitions:competitions.filter(c => !selected || selected.includes(c.slug)),
-          matches:[],previous_matches:[],upcoming_matches:[],
-        }},
-        'sensor.world':{state:'ready',attributes:{...window.__previewHass.states['sensor.preview_standings'].attributes,
-          hub_domain:'soccer_live_hub',config_entry_id:'example',league_slug:'fifa.world',sensor_type:'standings'}},
-      },
-    });
-    const mount = (layout, list) => {
-      const card = document.createElement('soccer-live-hub');
-      card.setConfig({layout, modules:list, language:'pt'});
-      card.hass = state();
-      document.body.replaceChildren(card);
-      return card;
-    };
-    const tabs = mount('tabs',modules);
-    tabs.hass = state(['uefa.nations']);
-    const text = tabs._tabBar.textContent;
-    const active = tabs._activeModuleId;
-    const previous = tabs._contentContainer.firstElementChild;
-    tabs.hass = state(['uefa.nations']);
-    const stable = previous === tabs._contentContainer.firstElementChild;
-    tabs.hass = state();
-    const restored = tabs._tabBar.textContent;
-    const stack = mount('stack',modules);
-    const sizes = [stack.querySelectorAll('[data-hub-module]').length];
-    for (const selection of [['uefa.nations'],undefined]) {
-      stack.hass = state(selection);
-      sizes.push(stack.querySelectorAll('[data-hub-module]').length);
-    }
-    const single = mount('tabs',modules.slice(0,1));
-    single.hass = state(['uefa.nations']);
-    const message = single.textContent;
-    single.hass = state();
-    return {text,active,stable,restored,sizes,message,final:single._activeModuleId,saved:tabs._config.modules.length};
-  });
-  expect(result.text).toContain('Liga das Nações');
-  expect(result.text).not.toContain('Mundial');
-  expect(result.active).toBe('nations');
-  expect(result.stable).toBe(true);
-  expect(result.restored).toContain('Mundial');
-  expect(result.sizes).toEqual([3,1,3]);
-  expect(result.message).toContain('desativadas');
-  expect(result.final).toBe('world');
-  expect(result.saved).toBe(3);
-  expect(errors).toEqual([]);
-});
-
-test('editor distinguishes a disabled saved competition from the all-competitions option', async ({page}) => {
-  const errors = await open(page, {mode:'editor',lang:'pt-PT'});
-  await page.evaluate(() => {
-    const editor = document.querySelector('soccer-live-hub-editor');
-    editor.hass = {...window.__previewHass, states:{
-      'sensor.portugal':{state:'empty', attributes:{
-        hub_domain:'soccer_live_hub',sensor_type:'team_matches_mixed',team_name:'Portugal',
-        selected_competitions:['uefa.nations'],competitions:[{slug:'uefa.nations',name:'UEFA Nations League'}],
-      }},
-    }};
-    editor.setConfig({language:'pt',modules:[
-      {id:'m1',type:'team',entity:'sensor.portugal',team:'Portugal',category:'Mundial',league_slug:'fifa.world'},
-    ]});
-    editor.addEventListener('config-changed', e => { window.savedModule = e.detail.config.modules[0]; });
-  });
-  const choice = page.locator('select[data-config-value=league_slug]');
-  await expect(choice).toHaveValue('fifa.world');
-  await expect(choice.locator('option:disabled')).toContainText('Desativada na integração');
-  await expect(choice.locator('option:enabled')).toHaveText(['Todas as competições','Liga das Nações']);
-  await choice.selectOption('');
-  expect(await page.evaluate(() => window.savedModule.all_competitions)).toBe(true);
-  expect(errors).toEqual([]);
-});
-
-test('editor keeps the selected module, scroll and colours when HA recreates the preview', async ({page}) => {
-  const errors = await open(page, {mode: 'editor', lang: 'pt-PT'});
-  const results = await page.evaluate(async () => {
-    const editor = document.querySelector('soccer-live-hub-editor');
-    const root = document.createElement('hui-card-preview');
-    document.body.append(root);
-    const team = 'FC Porto', league = 'Primeira Liga', cup = 'Taça de Portugal';
-    const config = {
-      title: 'Desporto', type: 'custom:soccer-live-hub', appearance: 'ha',
-      modules: [
-        {id:'m1', type:'team', team, category:league, entity:'sensor.preview_team'},
-        {id:'m2', type:'standings', team, category:league, entity:'sensor.preview_standings'},
-        {id:'m3', type:'bracket', team, category:cup, entity:'sensor.preview_bracket'},
-      ],
-    };
-    const editorWrap = editor.parentElement;
-    editorWrap.style.cssText = 'height:280px;overflow:auto';
-    const key = 'soccer_live_hub_desporto_cat';
-    sessionStorage.setItem(key, cup);
-    let preview, change;
-    const mount = (cfg, attachFirst = false) => {
-      preview = document.createElement('soccer-live-hub');
-      if (attachFirst) root.replaceChildren(preview);
-      preview.setConfig(cfg);
-      preview.hass = window.__previewHass;
-      if (!attachFirst) root.replaceChildren(preview);
-    };
-    const snap = () => {
-      const child = preview._contentContainer.firstElementChild;
-      return [preview._activeModuleId, preview._activeCategory,
-        getComputedStyle(child).getPropertyValue('--cl-accent').trim()];
-    };
-    editor.setConfig(config);
-    mount(config);
-    editor._selectModule(0);
-    await editor.updateComplete;
-    await editor._subEditor.updateComplete;
-    editorWrap.scrollTop = 90;
-    editor.addEventListener('config-changed', e => {
-      change = e.detail.config;
-      mount(change);
-      editor.setConfig(change);
-    });
-    const toggle = editor._subEditor.shadowRoot.querySelector('[data-config-value=hide_broadcasts]');
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event('change'));
-    await editor.updateComplete;
-    const afterToggle = snap();
-    const scroll = editorWrap.scrollTop;
-    const changed = change.modules.filter(m => m.hide_broadcasts).map(m => m.id);
-    editor._selectModule(1);
-    await editor.updateComplete;
-    editor._updateSelectedModule('title', 'Tabela');
-    const second = snap();
-    sessionStorage.removeItem(key);
-    mount(change, true);
-    const reattached = snap();
-    editor._selectModule(2);
-    const firstPaint = snap();
-    await new Promise(resolve => setTimeout(resolve, 100));
-    const later = snap();
-    const themes = [];
-    for (const appearance of ['light', 'dark', 'ha']) {
-      mount({...change, appearance});
-      const bracket = preview._contentContainer.firstElementChild;
-      themes.push([bracket.dataset.appearance, snap()[2]]);
-    }
-    return {afterToggle, scroll, changed, second, reattached, firstPaint, later, themes,
-      savedPreview: Object.keys(change).some(k => k.startsWith('_preview'))};
-  });
-  const blue = '#0284c7';
-  expect(results.afterToggle).toEqual(['m1', 'Primeira Liga', blue]);
-  expect(results.scroll).toBe(90);
-  expect(results.changed).toEqual(['m1']);
-  expect(results.second).toEqual(['m2', 'Primeira Liga', blue]);
-  expect(results.reattached).toEqual(results.second);
-  expect(results.firstPaint).toEqual(['m3', 'Taça de Portugal', blue]);
-  expect(results.later).toEqual(results.firstPaint);
-  expect(results.themes).toEqual(['light', 'dark', 'ha'].map(theme => [theme, blue]));
-  expect(results.savedPreview).toBe(false);
-  expect(errors).toEqual([]);
-});
-
 test('team history, last match and form agree on a shootout on a narrow screen', async ({page}) => {
   await page.setViewportSize({width: 350, height: 800});
   const errors = await open(page, {mode: 'hub', lang: 'pt-PT'});
@@ -201,7 +32,7 @@ test('team history, last match and form agree on a shootout on a narrow screen',
     hub.setConfig({layout:'stack', modules:['team', 'last-match', 'team-form'].map(type => ({
       id:type, type, team, entity, show_previous_matches:true,
     }))});
-    const children = [...hub.querySelector('.soccer-live-stack-wrapper').children];
+    const children = [...hub.querySelector('.soccer-live-hub-content').children];
     await Promise.all(children.map(el => el.updateComplete));
     const history = children[0].shadowRoot;
     const row = history.querySelector('.fixture');
@@ -330,36 +161,6 @@ for (const status of ['initializing', 'rate_limited', 'authentication_failed', '
     expect(errors).toEqual([]);
   });
 }
-
-test('Hub and Editor migrate Chave to Standings and hide inner hide_header toggle', async ({ page }) => {
-  await page.setViewportSize({ width: 960, height: 900 });
-  const errors = await open(page, { mode: 'editor', lang: 'pt' });
-  await page.waitForFunction(() => Boolean(
-    document.querySelector('soccer-live-hub-editor')?.shadowRoot?.querySelector('select')
-  ));
-  const edState = await page.evaluate(async () => {
-    const editor = document.querySelector('soccer-live-hub-editor');
-    editor._selectModule(1);
-    await new Promise(r => setTimeout(r, 250));
-    const subEditor = editor.shadowRoot.querySelector('soccer-live-standings-editor');
-    subEditor.setConfig({...subEditor.config, style:'tree', tree_show_playoffs:true});
-    await subEditor.updateComplete;
-    const hasHideHeader = Boolean(subEditor?.shadowRoot?.querySelector('[data-config-value="hide_header"]'));
-    return {
-      listText: editor.shadowRoot.textContent.replace(/\s+/g, ' '),
-      hasSubEditor: Boolean(subEditor),
-      styleSelector: !!subEditor.shadowRoot.querySelector('[data-config-value="style"],[data-config-value="tree_show_playoffs"]'),
-      stale: 'style' in subEditor.config || 'tree_show_playoffs' in subEditor.config,
-      hasHideHeader,
-    };
-  });
-  expect(edState.hasSubEditor).toBe(true);
-  expect(edState.styleSelector).toBe(false);
-  expect(edState.stale).toBe(false);
-  expect(edState.hasHideHeader).toBe(false);
-  expect(edState.listText).toContain('Classificação');
-  expect(errors).toEqual([]);
-});
 
 test('the legacy cup module opens one round at a time and shares its table and calendar', async ({page}) => {
   const errors = await open(page, {mode:'hub',lang:'pt'});
@@ -710,34 +511,7 @@ test('Nations League groups sort properly & Taça de Portugal cup match_day sens
   expect(check.r5Scores).toEqual(['0', '2']);
   expect(check.r5Col).toContain('Ganhou');
 
-  // Also verify Hub Editor exposes Taça de Portugal match_day sensor in the Bracket editor dropdown
-  const editorErrors = await open(page, { mode: 'editor', lang: 'pt' });
-  await page.waitForFunction(() => Boolean(
-    document.querySelector('soccer-live-hub-editor')?.shadowRoot?.querySelector('select')
-  ));
-  const editorOptions = await page.evaluate(async () => {
-    const editor = document.querySelector('soccer-live-hub-editor');
-    editor.hass = {
-      ...editor.hass,
-      states: {
-        ...editor.hass.states,
-        'sensor.soccer_live_por_taca_portugal': {
-          state: 'ok',
-          attributes: {
-            sensor_type: 'match_day',
-            league_name: 'Taça de Portugal',
-            matches: [],
-          },
-        },
-      },
-    };
-    editor._selectModule(1);
-    await new Promise(r => setTimeout(r, 250));
-    const subEditor = editor.shadowRoot.querySelector('soccer-live-standings-editor');
-    return [...(subEditor?.shadowRoot?.querySelector('select')?.querySelectorAll('option') || [])].map(o => o.value);
-  });
-  expect(editorOptions).toContain('sensor.soccer_live_por_taca_portugal');
-  expect([...errors, ...editorErrors]).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('last match reads offline attributes and drops them on entity change', async ({ page }) => {
@@ -832,33 +606,6 @@ test('draw slots use the list even with legacy tree settings, and remain in sche
   expect(errors).toEqual([]);
 });
 
-test('editor assigns the corresponding source for both Hub modules', async ({ page }) => {
-  const errors = await open(page, { mode: 'editor', lang: 'pt' });
-  const result = await page.evaluate(() => {
-    const editor = document.createElement('soccer-live-hub-editor');
-    editor.hass = { ...window.__previewHass, states: {} };
-    editor.setConfig({
-      type: 'custom:soccer-live-hub', modules: [], language: 'pt',
-      match_model: 'sensor.team', standings_model: 'sensor.table',
-      last_match_model: 'sensor.last', bracket_model: 'sensor.cup',
-    });
-    const output = {};
-    editor.addEventListener('config-changed', e => {
-      const mod = e.detail.config.modules.at(-1);
-      output[mod.type] = mod.entity;
-    });
-    for (const type of ['team','standings']) {
-      editor._addModule(type);
-    }
-    return output;
-  });
-  expect(result).toEqual({
-    team: 'sensor.team',
-    standings: 'sensor.table',
-  });
-  expect(errors).toEqual([]);
-});
-
 test('Hub keeps its header stable and releases removed modules across layout changes', async ({ page }) => {
   const errors = await open(page, { mode: 'hub' });
   const result = await page.evaluate(async () => {
@@ -877,11 +624,11 @@ test('Hub keeps its header stable and releases removed modules across layout cha
     hub.setConfig(config);
     const restored = Boolean(hub.querySelector('soccer-live-standings'));
     hub.setConfig({ ...config, layout: 'stack' });
-    const stacked = hub.querySelector('.soccer-live-stack-wrapper').children.length;
+    const stacked = !!hub.querySelector('.soccer-live-stack-wrapper');
     hub.setConfig({ ...config, title: 'Updated' });
     return { stable, retained, empty, restored, stacked, title: hub.querySelector('.soccer-live-card-title').textContent.includes('Updated') };
   });
-  expect(result).toEqual({ stable: true, retained: 1, empty: 0, restored: true, stacked: 2, title: true });
+  expect(result).toEqual({ stable: true, retained: 1, empty: 0, restored: true, stacked: false, title: true });
   expect(errors).toEqual([]);
 });
 
@@ -1043,7 +790,7 @@ test('live score advances while visible and catches up when reopening an inactiv
   expect(errors).toEqual([]);
 });
 
-test('Hub resolves team sensors after configuration in tabs and stack', async ({page}) => {
+test('Hub resolves team sensors after configuration in both legacy layouts', async ({page}) => {
   const errors = await open(page);
   await page.evaluate(() => {
     const target = document.querySelector('#target');
@@ -1591,25 +1338,6 @@ for (const [width,appearance,language] of [[320,'dark','pt'],[768,'light','en'],
     expect(errors).toEqual([]);
   });
 }
-
-test('standings editor offers the two sources and the remaining three display settings', async ({page})=>{
-  const errors = await open(page,{mode:'editor'});
-  await page.evaluate(()=>{
-    document.querySelector('soccer-live-hub-editor').setConfig({
-      type:'custom:soccer-live-hub',language:'pt',modules:[{id:'one',type:'standings',entity:'sensor.preview_standings',
-        compact_mode:true,compact_top:1,compact_bottom:1,max_teams_visible:2,show_stats:true}]});
-  });
-  const editor=page.locator('soccer-live-standings-editor');
-  await expect(editor).toHaveCount(1);
-  await expect(editor.locator('input[type=number]')).toHaveCount(0);
-  await expect(editor.locator('select[data-config-value=matches_entity]')).toHaveCount(1);
-  await expect(editor.locator('.option ha-switch')).toHaveCount(3);
-  for (const key of ['highlight','show_form','show_goals_for']) {
-    await expect(editor.locator('[data-config-value="'+key+'"]')).toHaveCount(1);
-  }
-  expect(await editor.evaluate(el=>el.shadowRoot.textContent)).not.toMatch(/equipas visíveis|modo compacto|totais da época/i);
-  expect(errors).toEqual([]);
-});
 
 test('legacy limits cannot hide teams, shrink groups or restore the season totals',async ({page})=>{
   const errors=await open(page);

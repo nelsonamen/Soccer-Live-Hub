@@ -3,6 +3,28 @@
 <!-- The release workflow copies each version into GitHub and Home Assistant.
      Use the two language sections below for new releases. -->
 
+## v5.0.0
+
+<details>
+<summary><strong>Português (Portugal)</strong></summary>
+
+- **Editor por equipas** — Os cartões novos começam com todas as equipas do Hub. Escolhe as que queres apresentar, ordena as equipas e as competições e ajusta as opções de Jogos e Classificação.
+- **Sincronização** — As provas, classificações e eliminatórias acompanham os dados da integração. Vários cartões partilham os mesmos sensores. As cores e os emblemas usam os dados que o Hub já recebe da ESPN.
+- **Aparência** — Escolhe a cor do tema, a cor da equipa ativa ou uma cor HEX para a linha superior. Também podes ocultá-la.
+- **Compatibilidade** — Os cartões anteriores abrem por separadores, incluindo os que usavam a vista em pilha. As preferências específicas de cada prova mantêm-se até alterares a respetiva opção para a equipa.
+
+</details>
+
+<details>
+<summary><strong>English</strong></summary>
+
+- **Team editor** — New cards start with all Hub teams. Choose which teams to show, reorder teams and competitions, and adjust Matches and Standings for each team.
+- **Sync** — Competitions, tables and knockout rounds follow the integration. Multiple cards share the same sensors. Team colours and logos come from ESPN data the Hub already receives.
+- **Appearance** — Use the theme colour, active team colour or a custom HEX colour for the top line, or hide it.
+- **Compatibility** — Existing cards open in tabs, including cards that previously used a stacked layout. Competition-specific settings are retained until you change the corresponding option for the team.
+
+</details>
+
 ## v4.3.0
 
 <details>
