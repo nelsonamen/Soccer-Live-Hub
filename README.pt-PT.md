@@ -23,6 +23,15 @@ O Hub gere as equipas, as competições e os dados partilhados. O cartão define
 
 3. **Adiciona o cartão.** Atualiza a página, edita o painel e escolhe **Adicionar cartão → Soccer Live Hub**.
 
+## Encontrar uma equipa ou competição
+
+- **Equipa → Pesquisar equipa** procura um clube ou uma seleção pelo nome na ESPN. Confirma a equipa na lista de resultados. Equipas com o mesmo nome aparecem com uma indicação adicional.
+- **Equipa → Clubes → Europa → Portugal** mostra os clubes da Primeira Liga. Para outras equipas, usa a pesquisa ou **Escolher equipa por competição**.
+- **Equipa → Seleções nacionais → Europa** permite distinguir a seleção masculina da feminina. As listas regionais dependem das provas que a ESPN disponibiliza.
+- **Competição** permite pesquisar por nome ou código da ESPN, navegar por região ou abrir **Todas as competições**. Em **Europa**, escolhe **Portugal** para as provas nacionais ou **UEFA** para as europeias.
+
+A pesquisa de competições usa o catálogo do Hub. A pesquisa de equipas envia o nome à ESPN quando carregas em **Pesquisar**. Para voltar atrás, deixa a pesquisa em branco ou escolhe **Voltar** na lista.
+
 ## Competições por equipa
 
 Por predefinição, o Soccer Live Hub acompanha todas as competições que a ESPN disponibiliza para a tua equipa. Para escolheres quais queres seguir, abre **Soccer Live Hub → Configurar → Gerir competições por equipa**.

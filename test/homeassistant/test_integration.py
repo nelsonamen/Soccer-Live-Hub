@@ -34,7 +34,11 @@ async def test_install_manage_and_unload(hass, enable_custom_integrations):
             uid, {"next_step_id": "select_competition_for_team"}
         )
         assert result["step_id"] == "select_competition_for_team"
-        result = await flow.async_configure(uid, {"competition_code": "por.1"})
+        result = await flow.async_configure(uid, {"next_step_id": "clubs"})
+        assert result["menu_options"] == ["uefa", "select_competition_for_team"]
+        result = await flow.async_configure(uid, {"next_step_id": "uefa"})
+        assert result["step_id"] == "country"
+        result = await flow.async_configure(uid, {"area": "por"})
         assert result["step_id"] == "team"
         result = await flow.async_configure(uid, {"team_id": "437"})
         assert result["type"] is FlowResultType.CREATE_ENTRY

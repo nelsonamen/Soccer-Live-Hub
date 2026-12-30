@@ -3,14 +3,17 @@
 import asyncio
 import re
 from collections import OrderedDict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from time import monotonic
+from urllib.parse import urlencode
 
 from aiohttp import ClientError
 
 SITE = "https://site.api.espn.com/apis/site/v2/"
 SOCCER = SITE + "sports/soccer/"
+SEARCH = "https://site.web.api.espn.com/apis/search/v2?"
 TABLE = "https://site.api.espn.com/apis/v2/sports/soccer/"
 CATALOG = (
     SITE
@@ -28,6 +31,39 @@ def valid_slug(value):
     )
 
 
+@dataclass(frozen=True, slots=True)
+class TeamChoice:
+    """Only name and a verified origin are persisted. Detail is for display."""
+
+    name: str
+    detail: str = ""
+    slug: str = ""
+
+
+def _search_results(data):
+    choices = {}
+    for group in data.get("results", []):
+        if group.get("type") != "team" or not valid_rows(group.get("contents")):
+            continue
+        for row in group["contents"]:
+            # ESPN also returns other sports even with sport=soccer. The outer
+            # GUID isn't the numeric team ID used by the soccer schedule.
+            if row.get("sport") != "soccer" or row.get("type") != "team":
+                continue
+            uid = re.fullmatch(r"s:600~t:([0-9]{1,12})", str(row.get("uid")))
+            name = row.get("displayName")
+            if not uid or not isinstance(name, str) or not name.strip():
+                continue
+            detail = row.get("subtitle")
+            if not isinstance(detail, str):
+                detail = ""
+            detail = {"Men's soccer team": "men", "Women's soccer team": "women"}.get(
+                detail, detail
+            )
+            choices.setdefault(uid[1], TeamChoice(name.strip(), detail))
+    return choices
+
+
 class CachedFeed(dict):
     """Derived data expires with its validated response in the bounded LRU."""
 
@@ -43,12 +79,13 @@ def parsed_feed(feed, parser):
     return feed.parsed
 
 
+def _valid_league(row):
+    name = row.get("name")
+    return valid_slug(row.get("slug")) and isinstance(name, str) and bool(name.strip())
+
+
 def _catalog(data):
-    return {
-        x["slug"]: x
-        for x in data["leagues"]
-        if valid_slug(x.get("slug")) and x.get("name")
-    }
+    return {row["slug"]: row for row in data["leagues"] if _valid_league(row)}
 
 
 class Client:
@@ -148,29 +185,42 @@ class Client:
             CATALOG,
             86400,
             validate=lambda d: (
-                bool(d.get("leagues"))
-                and isinstance(d["leagues"], list)
-                and all(isinstance(row, dict) for row in d["leagues"])
-                and any(
-                    valid_slug(row.get("slug")) and row.get("name")
-                    for row in d["leagues"]
-                )
+                valid_rows(d.get("leagues")) and any(map(_valid_league, d["leagues"]))
             ),
         )
         return parsed_feed(data, _catalog)
 
+    async def search_teams(self, query):
+        params = urlencode(
+            {"query": query, "type": "team", "sport": "soccer", "limit": 30}
+        )
+        data = await self.get(
+            SEARCH + params,
+            900,
+            # ESPN returns an empty object when no team matches.
+            validate=lambda d: not d or valid_rows(d.get("results")),
+        )
+        return parsed_feed(data, _search_results)
+
     async def teams(self, slug):
+        if not valid_slug(slug):
+            raise Unavailable
         data = await self.get(
             f"{SOCCER}{slug}/teams",
             86400,
-            validate=lambda d: isinstance(d.get("sports"), list) and bool(d["sports"]),
+            validate=lambda d: valid_rows(d.get("sports")) and bool(d["sports"]),
         )
         return {
             str(t["id"]): t["displayName"]
-            for sport in data.get("sports", [])
-            for league in sport.get("leagues", [])
-            for row in league.get("teams", [])
-            if (t := row.get("team")) and t.get("id") and t.get("displayName")
+            for sport in data["sports"]
+            if str(sport.get("id", "600")) == "600" and valid_rows(sport.get("leagues"))
+            for league in sport["leagues"]
+            if league.get("slug", slug) == slug and valid_rows(league.get("teams"))
+            for row in league["teams"]
+            if isinstance(t := row.get("team"), dict)
+            and re.fullmatch(r"[0-9]{1,12}", str(t.get("id")))
+            and isinstance(t.get("displayName"), str)
+            and t["displayName"].strip()
         }
 
     async def schedule(self, team_id, future, ttl):
