@@ -103,7 +103,7 @@
       "already_configured": "Already configured. Use Configure to manage your selections."
     },
     "create_entry": {
-      "default": "Refresh the page. On your dashboard, select **Edit dashboard → Add card → Soccer Live Hub**."
+      "default": "Reload the page or fully close and reopen the Home Assistant app. Select **Edit dashboard → Add card → Soccer Live Hub**."
     }
   },
   "options": {

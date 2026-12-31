@@ -25,6 +25,7 @@ with ZipFile(target) as archive:
     required = {
         "manifest.json",
         "__init__.py",
+        "card.py",
         "config_flow.py",
         "sensor.py",
         "services.yaml",

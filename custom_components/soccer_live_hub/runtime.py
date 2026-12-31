@@ -2,25 +2,20 @@
 
 import logging
 from datetime import timedelta
-from pathlib import Path
 
 import voluptuous as vol
-from homeassistant.components import frontend
-from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.loader import async_get_integration
 
 from .api import Client, Unavailable
+from .card import async_setup_card
 from .const import DETAIL, DOMAIN
 from .engine import Engine, summary_target
 from .parsers import details
 
 _LOGGER = logging.getLogger(__name__)
-FILE = "soccer-live-hub.bundle.js"
-URL = f"/{DOMAIN}/{FILE}"
 
 
 class Coordinator(DataUpdateCoordinator):
@@ -66,18 +61,10 @@ class Coordinator(DataUpdateCoordinator):
 
 
 async def setup(hass, entry):
+    await async_setup_card(hass, entry)
     coordinator = Coordinator(hass, entry)
     entry.runtime_data = coordinator
     await coordinator.async_config_entry_first_refresh()
-    if DOMAIN not in hass.data:
-        await hass.http.async_register_static_paths(
-            [StaticPathConfig(URL, str(Path(__file__).parent / "www" / FILE), False)]
-        )
-        hass.data[DOMAIN] = True
-    version = (await async_get_integration(hass, DOMAIN)).version
-    resource = f"{URL}?v={version}"
-    frontend.add_extra_js_url(hass, resource)
-    entry.async_on_unload(lambda: frontend.remove_extra_js_url(hass, resource))
     hass.services.async_register(
         DOMAIN,
         DETAIL,

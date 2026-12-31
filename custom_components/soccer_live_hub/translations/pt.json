@@ -103,7 +103,7 @@
       "already_configured": "Já configurado. Utilize Configurar para gerir as suas escolhas."
     },
     "create_entry": {
-      "default": "Atualize a página e, no seu painel, escolha **Editar painel → Adicionar cartão → Soccer Live Hub**."
+      "default": "Recarregue a página ou feche por completo e volte a abrir a aplicação Home Assistant. Escolha **Editar painel → Adicionar cartão → Soccer Live Hub**."
     }
   },
   "options": {

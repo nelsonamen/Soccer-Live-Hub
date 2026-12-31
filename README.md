@@ -25,7 +25,9 @@ The Hub manages teams, competitions and shared data. The card controls what appe
 
    [![Add Soccer Live Hub to Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=soccer_live_hub)
 
-3. **Add the card.** Refresh your browser, edit your dashboard and select **Add card → Soccer Live Hub**.
+3. **Add the card.** Reload the page after setup. In the mobile app, close Home Assistant completely and reopen it. Edit your dashboard and select **Add card → Soccer Live Hub**.
+
+The Hub registers the JavaScript module automatically. If you already added the bundled card as a dashboard resource, keep that entry. You don't need to add it again.
 
 ## Find a team or competition
 

@@ -7,23 +7,6 @@ import { applySkin } from './skins.js';
 import { displayCompetitionName } from './cards/shared-competition.js';
 import { sameSensorTeam } from './cards/shared-match-result.js';
 
-console.info(
-  `%c SOCCER-LIVE-HUB %c v${__HUB_VERSION__} Loaded successfully `,
-  'background: #0284c7; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;',
-  'color: #0284c7; font-weight: bold;'
-);
-
-window.customCards = window.customCards || [];
-if (!window.customCards.some(c => c.type === 'soccer-live-hub')) {
-  window.customCards.push({
-    type: 'soccer-live-hub',
-    name: 'Soccer Live Hub',
-    description: t('hub.description', resolveLang(null, {})),
-    preview: true,
-    documentationURL: 'https://github.com/nelsonamen/Soccer-Live-Hub',
-  });
-}
-
 // Core and Imported Card elements
 import './cards/Team/soccer-live-team.js';
 import './cards/Standings/soccer-live-standings.js';
@@ -1014,4 +997,22 @@ if (!customElements.get('soccer-live-hub')) {
 }
 if (!customElements.get('soccer-live-card')) {
   customElements.define('soccer-live-card', class extends SoccerLiveCard {});
+}
+
+// The picker holds this array by reference. Advertise only after the card and
+// editor are defined, even when a manual resource also loads the bundle.
+window.customCards ||= [];
+if (!window.customCards.some(c => c?.type === 'soccer-live-hub')) {
+  window.customCards.push({
+    type: 'soccer-live-hub',
+    name: 'Soccer Live Hub',
+    description: t('hub.description', resolveLang(null, {})),
+    preview: true,
+    documentationURL: 'https://github.com/nelsonamen/Soccer-Live-Hub',
+  });
+  console.info(
+    `%c SOCCER-LIVE-HUB %c v${__HUB_VERSION__} Loaded successfully `,
+    'background: #0284c7; color: #fff; font-weight: bold; padding: 2px 6px; border-radius: 4px;',
+    'color: #0284c7; font-weight: bold;'
+  );
 }

@@ -3,6 +3,26 @@
 <!-- The release workflow copies each version into GitHub and Home Assistant.
      Use the two language sections below for new releases. -->
 
+## v5.2.1
+
+<details>
+<summary><strong>Português (Portugal)</strong></summary>
+
+- **Instalação do cartão** — O Hub regista o módulo JavaScript nos recursos do painel antes de consultar a ESPN. Nos painéis com recursos geridos em YAML, continua a carregar o cartão sem alterar os ficheiros.
+- **Recursos existentes** — O Hub reutiliza o módulo adicionado à mão e só atualiza ou remove a entrada que criou. As equipas e os cartões existentes mantêm-se.
+- **Depois de instalar** — Recarrega a página ou fecha por completo e volta a abrir a aplicação Home Assistant. No painel, escolhe **Editar painel → Adicionar cartão → Soccer Live Hub**.
+
+</details>
+
+<details>
+<summary><strong>English</strong></summary>
+
+- **Card installation** — The Hub registers the JavaScript module in dashboard resources before contacting ESPN. If you manage resources in YAML, the card loads without changing your files.
+- **Existing resources** — The Hub reuses a manually added module and only updates or removes the entry it created. Your teams and existing cards stay in place.
+- **After installation** — Reload the page or fully close and reopen the Home Assistant app. Select **Edit dashboard → Add card → Soccer Live Hub**.
+
+</details>
+
 ## v5.2.0
 
 <details>
