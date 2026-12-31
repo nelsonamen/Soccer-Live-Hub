@@ -91,4 +91,4 @@ These screenshots use a saved ESPN data sample. The card follows Home Assistant 
 
 The card reads previous module configurations automatically. Navigation now uses tabs, including for previously stacked cards. Different settings for the same team in different competitions are preserved. Changing a team option replaces only that option across competitions. Saving a visual edit stores the team configuration. Opening a dashboard does not rewrite it.
 
-[YAML examples](CARDS.yaml) · [Release notes](CHANGELOG.md) · [Report an issue](https://github.com/nelsonamen/Soccer-Live-Hub/issues) · [Credits](NOTICE.md) · [GPL-3.0](LICENSE) · [Buy me a coffee](https://www.buymeacoffee.com/nelsonamen)
+[Release notes](CHANGELOG.md) · [Report an issue](https://github.com/nelsonamen/Soccer-Live-Hub/issues) · [Credits](NOTICE.md) · [GPL-3.0](LICENSE) · [Buy me a coffee](https://www.buymeacoffee.com/nelsonamen)
