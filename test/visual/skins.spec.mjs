@@ -930,6 +930,8 @@ test('mini, grouped and bracket tables open the selected row even without a cale
 test('knockout ties and schedule open the exact ESPN match on demand', async ({page}) => {
   await page.setViewportSize({width:360,height:800});
   const errors = await open(page, {lang:'pt'});
+  // The pending fixture opens the calendar on Today, before selecting the past tie.
+  await page.clock.setFixedTime(new Date('2026-12-31T12:00Z'));
   await page.evaluate(() => {
     const card = document.createElement('soccer-live-hub');
     card.setConfig({language:'pt',modules:[{id:'cup',type:'standings',entity:'sensor.cup',my_team:'FC Porto'}]});
@@ -968,6 +970,9 @@ test('knockout ties and schedule open the exact ESPN match on demand', async ({p
   expect(await dialog.locator('.popup-box').evaluate(box => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(1);
   await dialog.locator('.popup-close-btn').click();
   await card.locator('.schedule-button').click();
+  const filters = card.locator('.sched-filters');
+  await expect(filters.getByRole('button', {name:/Hoje/})).toHaveAttribute('aria-pressed', 'true');
+  await filters.getByRole('button', {name:/FC Porto/}).click();
   await card.locator('.sched-match.my-team').press('Space');
   await expect(dialog).toContainText('Magalhães Pessoa');
   expect(await page.evaluate(() => window.requests)).toEqual(['401931828','401931836','401931828']);
