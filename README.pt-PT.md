@@ -1,3 +1,5 @@
+<img src="icon.png" align="right" width="100" alt="Soccer Live Hub">
+
 # Soccer Live Hub
 
 [English](README.md) · **Português (Portugal)**
