@@ -12,6 +12,10 @@ from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+# Select HA's client regardless of pytest plugin order. The generic aiohttp
+# fixture freezes routes on connect, unlike the running Home Assistant server.
+from pytest_homeassistant_custom_component.plugins import aiohttp_client as aiohttp_client
+
 from custom_components.soccer_live_hub.const import DOMAIN
 from test.backend.test_engine import PORTO, Sample
 
