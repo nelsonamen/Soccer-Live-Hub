@@ -87,8 +87,4 @@ Abre o calendário para consultares os jogos da competição. Na classificação
 
 As capturas usam uma amostra guardada de dados da ESPN. O cartão acompanha o idioma do Home Assistant em português de Portugal e inglês. Usa o inglês como idioma de reserva.
 
-## Cartões existentes
-
-O cartão lê automaticamente as configurações anteriores por módulos. A navegação passa a usar separadores, incluindo nos cartões que estavam em pilha. Se tinhas preferências diferentes por competição, estas mantêm-se. Ao alterares uma opção da equipa, só essa opção passa a ser comum a todas as provas. A nova configuração é guardada quando gravas uma alteração no editor visual. Abrir o painel não reescreve a configuração.
-
 [Notas de atualização](CHANGELOG.md) · [Comunicar um problema](https://github.com/nelsonamen/Soccer-Live-Hub/issues) · [Créditos](NOTICE.md) · [GPL-3.0](LICENSE) · [Oferece-me um café](https://www.buymeacoffee.com/nelsonamen)
