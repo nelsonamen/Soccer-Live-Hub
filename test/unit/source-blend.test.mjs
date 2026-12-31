@@ -23,6 +23,23 @@ test('matches fixtures across provider IDs and common club suffixes', () => {
   ), true);
 });
 
+test('old TV settings never read a channel sensor or inject channels into matches', () => {
+  const game = match();
+  const states = {
+    'sensor.team': {attributes:{matches:[game],next_match:game,upcoming_matches:[game]}},
+    get 'sensor.tv'() { assert.fail('Read the retired channel sensor'); },
+  };
+  const config = {entity:'sensor.team',broadcast_entity:'sensor.tv',broadcast:'Channel'};
+  const result = blendHassSources({states},config).states['sensor.team'].attributes;
+  for (const item of [result,result.next_match,...result.matches,...result.upcoming_matches]) {
+    assert.ok(!('broadcast' in item) && !('broadcasts' in item));
+  }
+  const secondary = match({venue:'Stadium', broadcasts:['Channel'], broadcast:'Channel'});
+  const blended = blendAttributes(result,{matches:[secondary]});
+  assert.equal(blended.matches[0].venue,'Stadium');
+  assert.ok(!('broadcasts' in blended.matches[0]) && !('broadcast' in blended.matches[0]));
+});
+
 test('enriches missing fields but keeps primary conflicts authoritative', () => {
   const result = blendAttributes(
     { provider: 'api_football', matches: [match({ venue: '' })] },

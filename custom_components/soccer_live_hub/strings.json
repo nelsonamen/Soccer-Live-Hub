@@ -1,0 +1,371 @@
+{
+  "config": {
+    "step": {
+      "follow": {
+        "title": "Soccer Live Hub",
+        "description": "**Welcome!** Choose a club or national team and the Hub will automatically find its competitions on ESPN.",
+        "menu_options": {
+          "select_competition_for_team": "Add your first team",
+          "league": "Follow a competition",
+          "manual_team": "Enter ESPN team ID"
+        }
+      },
+      "select_competition_for_team": {
+        "title": "Team",
+        "menu_options": {
+          "team_search": "Search for a team",
+          "clubs": "Clubs",
+          "national_teams": "National teams",
+          "by_competition": "Find a team by competition",
+          "follow": "Back"
+        }
+      },
+      "team_search": {
+        "title": "Search for a team",
+        "description": "Enter a club or national team name. Leave blank to go back.",
+        "data": {
+          "query": "Team name"
+        },
+        "submit": "Search"
+      },
+      "region": {
+        "title": "Choose a region",
+        "menu_options": {
+          "competition_search": "Search for a competition",
+          "uefa": "Europe",
+          "conmebol": "South America",
+          "concacaf": "North and Central America and the Caribbean",
+          "caf": "Africa",
+          "afc": "Asia",
+          "ofc": "Oceania",
+          "international": "International competitions",
+          "all_competitions": "All competitions",
+          "follow": "Back",
+          "select_competition_for_team": "Back"
+        }
+      },
+      "area": {
+        "title": "Country or confederation",
+        "data": {
+          "area": "Country or confederation"
+        }
+      },
+      "competition_search": {
+        "title": "Search for a competition",
+        "description": "Enter part of a name or an ESPN code. Leave blank to go back.",
+        "data": {
+          "query": "Competition name or code"
+        },
+        "submit": "Search"
+      },
+      "competition": {
+        "title": "Competition",
+        "data": {
+          "competition_code": "Competition"
+        }
+      },
+      "team": {
+        "title": "Team",
+        "data": {
+          "team_id": "Team"
+        }
+      },
+      "manual_team": {
+        "title": "Enter ESPN team ID",
+        "data": {
+          "manual_team_id": "ID ESPN",
+          "name": "Name"
+        }
+      },
+      "remove": {
+        "title": "Remove a team or competition",
+        "data": {
+          "selection": "Remove"
+        }
+      },
+      "country": {
+        "title": "Clubs",
+        "description": "Choose the league country. For other clubs, search by name or choose a competition.",
+        "data": {
+          "area": "Country"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "invalid_id": "Enter a numeric ESPN ID.",
+      "invalid_query": "Enter between 2 and 80 characters.",
+      "no_results": "No results. Try a different name or selection."
+    },
+    "abort": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "no_results": "No results available.",
+      "already_configured": "Already configured. Use Configure to manage your selections."
+    },
+    "create_entry": {
+      "default": "Refresh the page. On your dashboard, select **Edit dashboard → Add card → Soccer Live Hub**."
+    }
+  },
+  "options": {
+    "step": {
+      "follow": {
+        "title": "What would you like to follow?",
+        "menu_options": {
+          "select_competition_for_team": "Team",
+          "league": "Competition",
+          "manual_team": "Enter ESPN team ID",
+          "manage_team": "Manage competitions by team",
+          "remove": "Remove a team or competition"
+        }
+      },
+      "select_competition_for_team": {
+        "title": "Team",
+        "menu_options": {
+          "team_search": "Search for a team",
+          "clubs": "Clubs",
+          "national_teams": "National teams",
+          "by_competition": "Find a team by competition",
+          "follow": "Back"
+        }
+      },
+      "team_search": {
+        "title": "Search for a team",
+        "description": "Enter a club or national team name. Leave blank to go back.",
+        "data": {
+          "query": "Team name"
+        },
+        "submit": "Search"
+      },
+      "region": {
+        "title": "Choose a region",
+        "menu_options": {
+          "competition_search": "Search for a competition",
+          "uefa": "Europe",
+          "conmebol": "South America",
+          "concacaf": "North and Central America and the Caribbean",
+          "caf": "Africa",
+          "afc": "Asia",
+          "ofc": "Oceania",
+          "international": "International competitions",
+          "all_competitions": "All competitions",
+          "follow": "Back",
+          "select_competition_for_team": "Back"
+        }
+      },
+      "area": {
+        "title": "Country or confederation",
+        "data": {
+          "area": "Country or confederation"
+        }
+      },
+      "competition_search": {
+        "title": "Search for a competition",
+        "description": "Enter part of a name or an ESPN code. Leave blank to go back.",
+        "data": {
+          "query": "Competition name or code"
+        },
+        "submit": "Search"
+      },
+      "competition": {
+        "title": "Competition",
+        "data": {
+          "competition_code": "Competition"
+        }
+      },
+      "team": {
+        "title": "Team",
+        "data": {
+          "team_id": "Team"
+        }
+      },
+      "manual_team": {
+        "title": "Enter ESPN team ID",
+        "data": {
+          "manual_team_id": "ID ESPN",
+          "name": "Name"
+        }
+      },
+      "manage_team": {
+        "title": "Competitions by team",
+        "data": {
+          "team_id": "Team"
+        }
+      },
+      "team_competitions": {
+        "title": "Competitions by team",
+        "description": "**{team}**\n\nCurrent selection · {count}/{total} competitions · Team matches ({matches}) · Sensors ({sensors})",
+        "data": {
+          "automatic": "Automatic mode",
+          "competitions": "Competitions"
+        },
+        "data_description": {
+          "automatic": "Follow all competitions, including new ones. Turn off to choose from the list.",
+          "competitions": "In manual mode, new competitions stay unchecked. Other teams and separately followed competitions are unaffected."
+        }
+      },
+      "remove": {
+        "title": "Remove a team or competition",
+        "data": {
+          "selection": "Remove"
+        }
+      },
+      "country": {
+        "title": "Clubs",
+        "description": "Choose the league country. For other clubs, search by name or choose a competition.",
+        "data": {
+          "area": "Country"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "invalid_id": "Enter a numeric ESPN ID.",
+      "select_competition": "Select at least one competition or turn on automatic mode.",
+      "disable_automatic": "Turn off automatic mode to follow only the selected competitions.",
+      "invalid_query": "Enter between 2 and 80 characters.",
+      "no_results": "No results. Try a different name or selection."
+    },
+    "abort": {
+      "cannot_connect": "Could not retrieve data from ESPN. Try again later.",
+      "no_results": "No results available.",
+      "already_configured": "Already configured. Use Configure to manage your selections."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "team": {
+        "name": "{name}",
+        "state": {
+          "pre": "Scheduled",
+          "in": "Live",
+          "post": "Finished",
+          "ready": "Available",
+          "empty": "No data",
+          "stale": "Outdated"
+        }
+      },
+      "calendar": {
+        "name": "{name} matches",
+        "state": {
+          "pre": "Scheduled",
+          "in": "Live",
+          "post": "Finished",
+          "ready": "Available",
+          "empty": "No data",
+          "stale": "Outdated"
+        }
+      },
+      "table": {
+        "name": "{name} standings",
+        "state": {
+          "pre": "Scheduled",
+          "in": "Live",
+          "post": "Finished",
+          "ready": "Available",
+          "empty": "No data",
+          "stale": "Outdated"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not retrieve data from ESPN. Try again later."
+    },
+    "unknown_match": {
+      "message": "Unknown match."
+    }
+  },
+  "services": {
+    "get_match_details": {
+      "name": "Get match details",
+      "description": "Get ESPN details for a tracked match.",
+      "fields": {
+        "match_id": {
+          "name": "ESPN match ID"
+        }
+      }
+    }
+  },
+  "selector": {
+    "competition": {
+      "options": {
+        "uefa_dot_nations": "UEFA Nations League",
+        "uefa_dot_euro": "UEFA European Championship",
+        "fifa_dot_world": "FIFA World Cup",
+        "fifa_dot_friendly": "International Friendly",
+        "por_dot_1": "Portuguese Primeira Liga",
+        "por_dot_taca_dot_portugal": "Portuguese Cup",
+        "uefa_dot_champions": "UEFA Champions League",
+        "uefa_dot_europa": "UEFA Europa League",
+        "uefa_dot_europa_dot_conf": "UEFA Conference League",
+        "por_dot_1_dot_promotion_dot_relegation": "Portuguese League promotion/relegation play-offs",
+        "uefa_dot_w_dot_nations": "UEFA Women's Nations League",
+        "uefa_dot_wchampions": "UEFA Women's Champions League",
+        "fifa_dot_wwc": "FIFA Women's World Cup",
+        "fifa_dot_cwc": "FIFA Club World Cup",
+        "back": "↩ Back"
+      }
+    },
+    "area": {
+      "options": {
+        "arg": "Argentina",
+        "aus": "Australia",
+        "aut": "Austria",
+        "bel": "Belgium",
+        "bol": "Bolivia",
+        "bra": "Brazil",
+        "can": "Canada",
+        "chi": "Chile",
+        "chn": "China",
+        "col": "Colombia",
+        "crc": "Costa Rica",
+        "cyp": "Cyprus",
+        "den": "Denmark",
+        "ecu": "Ecuador",
+        "eng": "England",
+        "esp": "Spain",
+        "fra": "France",
+        "ger": "Germany",
+        "gre": "Greece",
+        "gua": "Guatemala",
+        "hon": "Honduras",
+        "ind": "India",
+        "irl": "Ireland",
+        "ita": "Italy",
+        "jpn": "Japan",
+        "ksa": "Saudi Arabia",
+        "mex": "Mexico",
+        "ned": "Netherlands",
+        "nor": "Norway",
+        "nzl": "New Zealand",
+        "par": "Paraguay",
+        "per": "Peru",
+        "por": "Portugal",
+        "rsa": "South Africa",
+        "rus": "Russia",
+        "sco": "Scotland",
+        "slv": "El Salvador",
+        "swe": "Sweden",
+        "tur": "Türkiye",
+        "uru": "Uruguay",
+        "usa": "United States",
+        "ven": "Venezuela",
+        "uefa": "UEFA",
+        "conmebol": "CONMEBOL",
+        "concacaf": "Concacaf",
+        "caf": "CAF",
+        "afc": "AFC",
+        "ofc": "OFC",
+        "back": "↩ Back"
+      }
+    },
+    "team": {
+      "options": {
+        "back": "↩ Back",
+        "men": "Men",
+        "women": "Women"
+      }
+    }
+  }
+}

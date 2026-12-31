@@ -53,7 +53,7 @@ jobs:
 
       - name: Setup Node
         if: steps.check.outputs.exists == 'false'
-        uses: actions/setup-node@v7.0.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: 'npm'
@@ -91,15 +91,19 @@ jobs:
         if: steps.check.outputs.exists == 'false'
         run: |
           test -s dist/soccer-live-hub.bundle.js
+          cmp dist/soccer-live-hub.bundle.js custom_components/soccer_live_hub/www/soccer-live-hub.bundle.js
+          python3 scripts/package-integration.py
 
       - name: Create tag and release
         if: steps.check.outputs.exists == 'false'
-        uses: softprops/action-gh-release@v3.0.3
+        uses: softprops/action-gh-release@v3.1.0
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: ${{ steps.version.outputs.tag }}
           body: ${{ steps.notes.outputs.notes }}
-          files: dist/soccer-live-hub.bundle.js
+          files: |
+            soccer_live_hub.zip
+            dist/soccer-live-hub.bundle.js
           draft: false
           prerelease: false
 
@@ -108,6 +112,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          VERSION_TAG="${{ steps.version.outputs.tag }}"
           SIZE=""
           for attempt in 1 2 3 4 5; do
             SIZE=$(gh release view "${{ steps.version.outputs.tag }}" \
@@ -119,3 +124,5 @@ jobs:
           done
           test -n "$SIZE"
           test "$SIZE" -gt 0
+          gh release download "$VERSION_TAG" --pattern 'soccer_live_hub.zip' --dir "$RUNNER_TEMP"
+          cmp soccer_live_hub.zip "$RUNNER_TEMP/soccer_live_hub.zip"

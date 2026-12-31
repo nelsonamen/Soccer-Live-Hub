@@ -36,18 +36,3 @@ export const renderLoading = (message = 'Loading...') => html`
     <span class="spinner-text">${message}</span>
   </div>
 `;
-
-export const renderSkeletonCard = () => html`
-  <ha-card style="padding: 16px;">
-    <div style="background: rgba(0,0,0,0.1); height: 16px; margin: 8px 0; border-radius: 4px; animation: pulse 1.5s ease-in-out infinite;"></div>
-    <div style="background: rgba(0,0,0,0.1); height: 12px; margin: 8px 0; width: 80%; border-radius: 4px; animation: pulse 1.5s ease-in-out infinite; animation-delay: 0.1s;"></div>
-    <div style="background: rgba(0,0,0,0.1); height: 12px; margin: 8px 0; width: 60%; border-radius: 4px; animation: pulse 1.5s ease-in-out infinite; animation-delay: 0.2s;"></div>
-  </ha-card>
-`;
-
-export const skeletonAnimation = css`
-  @keyframes pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
-  }
-`;

@@ -75,3 +75,17 @@ export function translateMatchStatus(value, translate) {
   const key = EVENT_I18N[raw.toLowerCase()];
   return key ? translate(key) : raw;
 }
+
+// Only an explicit provider phase can stop the clock. In particular a
+// second-half name takes precedence over an old detail or stoppage minute.
+export function livePhase(match) {
+  const name = String(match.status || '').trim().toLowerCase();
+  const phase = name.replace(/^status_/, '').replaceAll('_', ' ');
+  const key = EVENT_I18N[phase] || (!name.startsWith('status_') &&
+    EVENT_I18N[String(match.status_detail || '').trim().toLowerCase()]);
+  if (key) return key;
+  if (/^(?:extra time (?:half ?time|interval)|(?:half ?time) extra time)$/.test(phase)) return 'status.extra_time_halftime';
+  if (/shootout|penalty kicks|penalties/.test(phase)) return 'status.shootout';
+  if (/extra time|overtime/.test(phase)) return 'status.extra_time';
+  return 'status.live';
+}

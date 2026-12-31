@@ -1,14 +1,17 @@
 {
   "name": "soccer-live-hub",
-  "version": "1.0.0",
-  "description": "Modular Football Hub Card for Home Assistant",
+  "version": "5.2.0",
+  "description": "ESPN integration and dashboard card for Home Assistant",
   "main": "webpack.config.js",
   "scripts": {
-    "build": "webpack && npm run check:bundle-size",
+    "test:backend": "python -m pytest -q test/backend",
+    "package:integration": "python scripts/package-integration.py",
+    "build": "webpack && npm run check:bundle-size && node scripts/package-card.mjs",
     "check:bundle-size": "node scripts/check-bundle-size.mjs",
     "smoke:i18n": "node scripts/smoke-i18n.mjs",
     "smoke:preview": "node scripts/smoke-preview.mjs",
     "check:playwright-sync": "node scripts/check-playwright-sync.mjs",
+    "test:visual": "playwright test",
     "test:unit": "node --test test/unit/*.test.mjs",
     "test": "npm run test:unit && npm run smoke:i18n"
   },

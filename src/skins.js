@@ -1,5 +1,5 @@
 import { css } from "lit";
-import { normalizeCssColor, hexToRgbTriplet, getAutoColors, buildGradient, clampOpacity, normalizeWatermarkSize, sanitizeWatermarkUrl } from "./skin-colors.js";
+import { normalizeCssColor, hexToRgbTriplet, clampOpacity, normalizeWatermarkSize, sanitizeWatermarkUrl } from "./skin-colors.js";
 import { resolveAppearance, resolvePalette, paletteUsesCustomColors, mergeCardDefaults } from "./skin-config.js";
 
 export const skinStyles = css`
@@ -22,7 +22,7 @@ export const skinStyles = css`
 
   /* Clean Neutral Base Accent */
   :host,
-  :host([data-palette="purple"]),
+  :host([data-palette="blue"]),
   :host([data-palette="custom"]),
   :host([data-palette="team"]) {
     --cl-accent: #0284c7;
@@ -31,6 +31,15 @@ export const skinStyles = css`
     --cl-accent-2-rgb: 15,23,42;
     --cl-live: #ef4444;
     --cl-live-glow: rgba(239,68,68,0.4);
+  }
+
+  :host([data-hub-module]) ha-card {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
 
   /* ============================ APPEARANCES (neutrals) ============================ */

@@ -4,24 +4,6 @@ export const APPEARANCES = ['ha', 'light', 'dark'];
 
 export const PALETTES = ['team', 'blue', 'custom'];
 
-export const APPEARANCE_OPTIONS = [
-  ['ha', 'skin.appearance_ha'],
-  ['light', 'skin.appearance_light'],
-  ['dark', 'skin.appearance_dark'],
-];
-
-export const PALETTE_OPTIONS = [
-  ['team', 'skin.palette_team'],
-  ['blue', 'skin.palette_blue'],
-  ['custom', 'skin.palette_custom'],
-];
-
-export const PALETTE_SWATCHES = {
-  team: ['#0284c7', '#0f172a'],
-  blue: ['#0284c7', '#0f172a'],
-  custom: ['#0284c7', '#0f172a'],
-};
-
 const LEGACY_SKIN_MAP = {
   dark: { appearance: 'dark', palette: 'blue' },
   light: { appearance: 'light', palette: 'blue' },

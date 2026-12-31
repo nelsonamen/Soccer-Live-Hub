@@ -6,3 +6,10 @@ test-results/
 playwright-report/
 blob-report/
 .idea/
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+
+/soccer_live_hub.zip

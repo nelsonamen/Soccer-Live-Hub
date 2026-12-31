@@ -1,4 +1,19 @@
+import { extractSeasonContext, extractSeasonKey } from './shared-match-result.js';
+
 const EMPTY_VALUES = new Set(['', 'N/A', 'n/a', 'unknown', 'Unknown']);
+const SEASON_SCOPED_FIELDS = new Set(['rounds', 'bracket', 'cup_rounds', 'knockout_rounds', 'standings', 'standings_groups']);
+
+function seasonsConflict(primary, secondary) {
+  const ctxA = extractSeasonContext(primary);
+  const ctxB = extractSeasonContext(secondary);
+  if (ctxA.competitionId && ctxB.competitionId && ctxA.competitionId !== ctxB.competitionId) return true;
+  if (ctxA.competitionCode && ctxB.competitionCode && ctxA.competitionCode !== ctxB.competitionCode) return true;
+  if (ctxA.seasonId && ctxB.seasonId && ctxA.seasonId !== ctxB.seasonId) return true;
+  const keyA = ctxA.seasonKey || extractSeasonKey(primary?.season);
+  const keyB = ctxB.seasonKey || extractSeasonKey(secondary?.season);
+  if (keyA && keyB && keyA !== keyB) return true;
+  return false;
+}
 
 function present(value) {
   if (value === null || value === undefined) return false;
@@ -79,7 +94,8 @@ function latestEventMinute(match) {
 }
 
 function normalizeLiveClock(match) {
-  if (!match || liveProgress(match) < 100 || liveProgress(match) >= 1000) return match;
+  const progress = liveProgress(match);
+  if (progress < 100 || progress >= 1000) return match;
   const clock = clockProgress(match.clock);
   const eventMinute = latestEventMinute(match);
   if (clock < 0 || eventMinute <= clock) return match;
@@ -124,6 +140,7 @@ function mergeObject(primary, secondary, path, provenance, conflicts, secondaryP
   if (!secondary || typeof secondary !== 'object' || Array.isArray(secondary)) return primary;
   const merged = { ...primary };
   for (const [key, secondaryValue] of Object.entries(secondary)) {
+    if (key === 'broadcast' || key === 'broadcasts') continue;
     const fieldPath = path ? `${path}.${key}` : key;
     const primaryValue = merged[key];
     if (!present(primaryValue) && present(secondaryValue)) {
@@ -196,8 +213,8 @@ export function blendMatch(primary, secondary, primaryProvider = 'primary', seco
 }
 
 const SOURCE_SECTIONS = {
-  schedule: ['date', 'date_iso', 'venue', 'competition_name', 'league_name', 'broadcasts'],
-  preview: ['head_to_head', 'prediction', 'odds', 'injuries_home', 'injuries_away', 'weather'],
+  schedule: ['date', 'date_iso', 'venue', 'competition_name', 'league_name'],
+  preview: ['head_to_head', 'prediction', 'odds', 'injuries_home', 'injuries_away'],
   lineup: ['lineup_home', 'lineup_away', 'formation_home', 'formation_away'],
   timeline: ['key_events', 'match_details'],
   statistics: ['home_statistics', 'away_statistics', 'momentum', 'shotmap'],
@@ -263,7 +280,11 @@ export function blendAttributes(primaryAttrs, secondaryAttrs) {
       ),
     };
   });
-  const merged = mergeObject(primary, secondary, '', {}, [], secondaryProvider);
+  const conflictSeason = seasonsConflict(primary, secondary);
+  const secondaryForMerge = conflictSeason
+    ? Object.fromEntries(Object.entries(secondary).filter(([key]) => !SEASON_SCOPED_FIELDS.has(key)))
+    : secondary;
+  const merged = mergeObject(primary, secondaryForMerge, '', {}, [], secondaryProvider);
   const detailOwner = present(primary.detail_service)
     ? primary
     : (present(secondary.detail_service) ? secondary : null);
@@ -315,7 +336,6 @@ export function blendHassSources(hass, config) {
   const primaryId = config?.entity;
   const primary = hass?.states?.[primaryId];
 
-  // 1. Supplementary / Enrichment blending
   const configured = [
     config?.enrichment_entity,
     ...(Array.isArray(config?.supplementary_entities) ? config.supplementary_entities : []),
@@ -327,31 +347,31 @@ export function blendHassSources(hass, config) {
   const secondaryIds = [...new Set(configured)]
     .filter(id => id && id !== primaryId && hass?.states?.[id]);
 
+  // Native standings and calendars already expose normalized event fields.
+  // Keep the original attribute object stable on unrelated HA updates.
+  if (!secondaryIds.length &&
+      primary?.attributes?.hub_domain === 'soccer_live_hub' &&
+      ['standings','match_day'].includes(primary.attributes.sensor_type)) return hass;
+
   let attributes = primary?.attributes ? normalizeAttributes(primary.attributes) : {};
+  if (config?.league_slug && attributes.hub_domain === 'soccer_live_hub' && attributes.sensor_type === 'team_matches_mixed') {
+    const onlyLeague = m => m.league_slug === config.league_slug;
+    const previous = (attributes.previous_matches || []).filter(onlyLeague);
+    const upcoming = (attributes.matches || []).filter(m => onlyLeague(m) && m.state !== 'post');
+    const edition = attributes.competitions?.find(c => c.slug === config.league_slug)?.season_year
+      ?? upcoming[0]?.season_year ?? previous[0]?.season_year;
+    attributes = {
+      ...attributes, matches: upcoming.length ? upcoming : previous.slice(0, 1),
+      previous_matches: previous, upcoming_matches: upcoming.slice(1),
+      next_match: upcoming[0] || null, competition_code: config.league_slug,
+      league_slug: config.league_slug, season_year: edition, season_id: edition,
+    };
+  }
   if (secondaryIds.length && primary) {
     attributes = secondaryIds.reduce(
       (current, id) => blendAttributes(current, hass.states[id].attributes),
       attributes,
     );
-  }
-
-  // 2. Broadcast patching
-  const broadcastEntity = config?.broadcast_entity;
-  const broadcastVal = (broadcastEntity && hass?.states?.[broadcastEntity])
-    ? (['unavailable', 'unknown'].includes(hass.states[broadcastEntity].state) ? '' : hass.states[broadcastEntity].state)
-    : config?.broadcast;
-
-  if (broadcastVal && attributes) {
-    attributes = { ...attributes, broadcast: broadcastVal, broadcasts: [broadcastVal] };
-    if (attributes.next_match && typeof attributes.next_match === 'object') {
-      attributes.next_match = { ...attributes.next_match, broadcast: broadcastVal, broadcasts: [broadcastVal] };
-    }
-    if (Array.isArray(attributes.upcoming_matches)) {
-      attributes.upcoming_matches = attributes.upcoming_matches.map(m => m ? { ...m, broadcast: broadcastVal, broadcasts: [broadcastVal] } : m);
-    }
-    if (Array.isArray(attributes.matches)) {
-      attributes.matches = attributes.matches.map(m => m ? { ...m, broadcast: broadcastVal, broadcasts: [broadcastVal] } : m);
-    }
   }
 
   if (!hass?.states || !primaryId || !primary) return hass;

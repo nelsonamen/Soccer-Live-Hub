@@ -175,7 +175,7 @@ export const pitchStyles = css`
   .pit-dot-wrap { position: relative; display: inline-flex; }
   .pit-dot {
     width: 30px; height: 30px; border-radius: 50%;
-    background: var(--cl-accent, #6366f1);
+    background: var(--cl-accent, #0284c7);
     display: flex; align-items: center; justify-content: center;
     font-size: 10px; font-weight: 800; color: white;
     box-shadow: 0 2px 6px rgba(0,0,0,0.5);
@@ -208,5 +208,5 @@ export const pitchStyles = css`
     display: flex; align-items: center; gap: 5px; font-size: 11px; padding: 3px 0;
     border-bottom: 1px solid var(--cl-divider, rgba(255,255,255,0.04));
   }
-  .pit-bench-num { font-size: 10px; font-weight: 800; color: var(--cl-accent, #6366f1); min-width: 16px; }
+  .pit-bench-num { font-size: 10px; font-weight: 800; color: var(--cl-accent, #0284c7); min-width: 16px; }
 `;

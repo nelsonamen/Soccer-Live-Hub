@@ -12,4 +12,12 @@ if (!bundle.includes("soccer-live-hub")) {
   process.exit(1);
 }
 
-console.log("Preview smoke test passed.");
+const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+for (const entry of [lock, lock.packages[""]]) {
+  if (entry.name !== pkg.name || entry.version !== pkg.version) throw new Error("Package and lockfile disagree");
+}
+if (!bundle.includes(`v${pkg.version} Loaded successfully`)) throw new Error("Rebuild the bundle for this version");
+if (!readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/).some(line =>
+  line === `## v${pkg.version}` || line.startsWith(`## v${pkg.version} `))) throw new Error("Missing release notes");
+console.log(`Preview smoke test passed for v${pkg.version}.`);

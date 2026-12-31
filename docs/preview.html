@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Soccer Live Card preview</title>
+  <title>Soccer Live Hub preview</title>
   <style>
     :root {
       --primary-text-color: #f8fafc;
@@ -33,9 +33,8 @@
       justify-content: space-between;
       gap: 16px;
       padding: 14px 22px;
-      background: rgba(11,16,32,0.92);
+      background: #0b1020;
       border-bottom: 1px solid var(--divider-color);
-      backdrop-filter: blur(14px);
     }
 
     h1 {
@@ -129,7 +128,7 @@
       white-space: nowrap;
     }
 
-    soccer-live-card,
+    soccer-live-hub,
     ha-card {
       display: block;
     }
@@ -145,36 +144,27 @@
 <body>
   <header>
     <div>
-      <h1>Soccer Live Card preview</h1>
+      <h1>Soccer Live Hub preview</h1>
       <div class="sub">Local fixture page for screenshots and visual regression checks.</div>
     </div>
     <div class="controls">
       <select id="skin">
         <option value="dark">dark</option>
         <option value="light">light</option>
-        <option value="orange">orange</option>
-        <option value="red-white">red-white</option>
-        <option value="blue-red">blue-red</option>
-        <option value="neon">neon</option>
-        <option value="gold">gold</option>
+        <option value="ha">Home Assistant</option>
       </select>
       <select id="language">
         <option value="en">English</option>
-        <option value="nl">Nederlands</option>
-        <option value="de">Deutsch</option>
-        <option value="pt">Portugues</option>
-        <option value="fr">Francais</option>
-        <option value="es">Espanol</option>
-        <option value="it">Italiano</option>
+        <option value="pt">Português (Portugal)</option>
       </select>
     </div>
   </header>
 
   <main>
     <div class="note">
-      Run <code>npm run preview</code> and open this page. It loads
+      Run <code>npm run build</code> and open this page. It loads
       <code>../dist/soccer-live-hub.bundle.js</code> and uses mock Home Assistant sensor states,
-      including empty, unavailable, missing-logo and long-name edge cases.
+      including missing logos and long names.
     </div>
     <div id="grid" class="grid"></div>
   </main>
@@ -206,7 +196,6 @@
       home_top_scorer: { short_name: "V. van Dijk", value: "1" },
       away_top_scorer: { short_name: "E. Achouri", value: "1" },
       venue: "NRG Stadium, Houston, Texas",
-      broadcasts: ["FOX", "Tele", "Peacock"],
       clock: "",
       key_events: [],
       lineup_home: [],
@@ -318,39 +307,6 @@
       league_name: "International Friendly Tournament With A Long Competition Name",
       league_logo: "",
       venue: "A Very Long Stadium Name With City And Country For Layout Checks",
-    };
-
-    const emptyAttrs = {
-      sensor_type: "team_matches_mixed",
-      api_status: "ok",
-      config_entry_id: "preview-netherlands",
-      team_name: "No fixtures",
-      team_logo: "",
-      league_name: "Preview Empty State",
-      league_logo: "",
-      league_info: [{ name: "Preview Empty State", abbreviation: "EMPTY", logo_href: "" }],
-      matches: [],
-      previous_matches: [],
-      upcoming_matches: [],
-      total_matches: 0,
-      live_matches_count: 0,
-      upcoming_matches_count: 0,
-      finished_matches_count: 0,
-      request_count: 1,
-      last_successful_update: "22-06-2026 12:00",
-      standings_groups: [],
-      scorers: [],
-      articles: [],
-      commentary: [],
-      rounds: [],
-    };
-
-    const unavailableAttrs = {
-      ...emptyAttrs,
-      sensor_type: "team_match",
-      api_status: "error",
-      team_name: "Unavailable sensor",
-      last_error: "Preview: integration did not return data",
     };
 
     const attrs = {
@@ -557,91 +513,22 @@
       finished_matches_count: 0,
     };
 
-    const noLiveAttrs = {
-      ...attrs,
-      matches: [upcoming, done],
-      live_matches_count: 0,
-      upcoming_matches_count: 1,
-      finished_matches_count: 1,
-    };
-
-    const clubAttrs = {
-      team_name: "Feyenoord",
-      club: {
-        profile: { name: "Feyenoord", logo: logo(449), founded: 1908, country: "Netherlands", venue: "Stadion Feijenoord", venue_city: "Rotterdam" },
-        coach: "B. Priske",
-        field_sources: { coach: { provider: "manual", provider_value: "R. van Persie", value: "B. Priske", overridden: true } },
-        source_conflicts: [{ field: "coach", selected: "B. Priske", provider: "api_football", provider_value: "R. van Persie" }],
-        squad: [
-          { name: "T. Wellenreuther", number: 1, position: "Goalkeeper", age: 29 },
-          { name: "G. Trauner", number: 4, position: "Defender", age: 34 },
-          { name: "D. Hancko", number: 33, position: "Defender", age: 28 },
-          { name: "Q. Timber", number: 20, position: "Midfielder", age: 23 },
-          { name: "M. Hwang", number: 18, position: "Midfielder", age: 26 },
-          { name: "S. Gimenez", number: 29, position: "Attacker", age: 25 },
-          { name: "I. Paixao", number: 7, position: "Attacker", age: 25 },
-        ],
-        transfers: [
-          { player: "L. Sauer", date: "2025-07-01", type: "€ 6M", from: "Salzburg", to: "Feyenoord", direction: "in" },
-          { player: "M. Wieffer", date: "2024-07-15", type: "€ 30M", from: "Feyenoord", to: "Brighton", direction: "out" },
-          { player: "J. Bueno", date: "2024-08-20", type: "Loan", from: "Feyenoord", to: "Southampton", direction: "out" },
-        ],
-      },
-    };
-
     const states = {
       "sensor.preview_team": { state: "Netherlands", attributes: attrs },
-      "sensor.preview_club": { state: "Feyenoord", attributes: clubAttrs },
-      "sensor.preview_matches": { state: "3", attributes: attrs },
       "sensor.preview_standings": { state: "FIFA World Cup", attributes: attrs },
-      "sensor.preview_scorers": { state: "FIFA World Cup", attributes: attrs },
-      "sensor.preview_news": { state: "2", attributes: attrs },
       "sensor.preview_bracket": { state: "FIFA World Cup", attributes: attrs },
       "sensor.preview_bracket_wk": { state: "FIFA World Cup 2026", attributes: bracketWkAttrs },
       "sensor.preview_bracket_matches": { state: "5", attributes: bracketMatchesAttrs },
       "sensor.preview_bracket_groups": { state: "FIFA World Cup", attributes: bracketGroupsAttrs },
-      "sensor.preview_commentary": { state: "live", attributes: attrs },
-      "sensor.preview_diagnostics": { state: "ok", attributes: attrs },
-      "sensor.preview_setup_status": { state: "ready", attributes: { config_entry_id: "preview-netherlands", configured_entities: 4, entities_with_data: 4 } },
-      "sensor.preview_empty": { state: "0", attributes: emptyAttrs },
-      "sensor.preview_unavailable": { state: "unavailable", attributes: unavailableAttrs },
       "sensor.preview_missing_logos": { state: "long names", attributes: longNameAttrs },
-      "sensor.preview_live_empty": { state: "2", attributes: noLiveAttrs }
     };
 
     const cards = [
-      ["Team", "team", { entity: "sensor.preview_team", show_previous_matches: true, show_form_trend: true }],
-      ["Countdown", "countdown", { entity: "sensor.preview_team" }],
-      ["Last Match", "last-match", { entity: "sensor.preview_team" }],
-      ["Match Center", "match-center", { entity: "sensor.preview_team" }, "wide"],
-      ["Match Hub", "hub", { entity: "sensor.preview_team" }, "wide"],
-      ["Matches", "matches", { entity: "sensor.preview_matches", max_events_visible: 5 }],
-      ["Matches · compact", "matches", { entity: "sensor.preview_matches", compact: true }],
-      ["Ticker", "ticker", { entity: "sensor.preview_matches", auto_scroll: false }],
-      ["Team Competitions", "team-competitions", { entity: "sensor.preview_matches" }, "wide"],
-      ["Team Form", "team-form", { entity: "sensor.preview_team", team_name: "Netherlands" }],
-      ["Club", "club", { entity: "sensor.preview_club" }],
-      ["Multi Team", "multi-team", { entities: ["sensor.preview_team", "sensor.preview_matches"], title: "My teams" }],
-      ["Standings", "standings", { entity: "sensor.preview_standings", max_teams_visible: 4 }],
-      ["Competition Race", "race", { entity: "sensor.preview_standings", highlight_team: "Netherlands" }],
-      ["Mini Standings", "mini-standings", { entity: "sensor.preview_standings", max_rows: 4, highlight_team: "Netherlands" }],
-      ["Top Scorers", "scorers", { entity: "sensor.preview_scorers" }],
-      ["News", "news", { entity: "sensor.preview_news" }],
-      ["Bracket · List", "bracket", { entity: "sensor.preview_bracket", style: "list" }, "wide"],
-      ["Bracket · WK Tree + Groups + Schedule", "bracket", { entity: "sensor.preview_bracket_wk", style: "tree", my_team: "Netherlands", groups_entity: "sensor.preview_bracket_groups", matches_entity: "sensor.preview_bracket_matches" }, "wide"],
-      ["Lineup", "lineup", { entity: "sensor.preview_team" }],
-      ["Timeline", "timeline", { entity: "sensor.preview_team" }],
-      ["Minimal · fixtures", "minimal", { entity: "sensor.preview_team", show: "all", my_team: "Netherlands" }, "wide"],
-      ["Minimal · next", "minimal", { entity: "sensor.preview_team", variant: "next" }],
-      ["Minimal · standings", "minimal", { entity: "sensor.preview_standings", variant: "standings", my_team: "Netherlands" }],
-      ["Minimal · form", "minimal", { entity: "sensor.preview_team", variant: "form", my_team: "Netherlands" }],
-      ["Diagnostics", "diagnostics", { entity: "sensor.preview_diagnostics" }],
-      ["Matchday", "matchday", { entity: "sensor.preview_team" }],
-      ["Archive", "archive", { entity: "sensor.preview_team", team_name: "Netherlands" }],
+      ["Matches", "team", { entity: "sensor.preview_team", previous_count: 5, upcoming_count: 5 }],
+      ["Standings", "standings", { entity: "sensor.preview_standings" }],
+      ["Standings · Knockouts", "standings", { entity: "sensor.preview_bracket", initial_view:"knockout" }, "wide"],
+      ["Standings · World Cup", "standings", { entity: "sensor.preview_bracket_wk", my_team: "Netherlands", groups_entity: "sensor.preview_bracket_groups", matches_entity: "sensor.preview_bracket_matches" }, "wide"],
       ["Team · long names / no logos", "team", { entity: "sensor.preview_missing_logos" }, "wide"],
-      ["Matches · empty", "matches", { entity: "sensor.preview_empty" }],
-      ["Ticker · no live matches", "ticker", { entity: "sensor.preview_live_empty", filter: "live", hide_when_empty: false }],
-      ["Diagnostics · unavailable", "diagnostics", { entity: "sensor.preview_unavailable" }]
     ];
 
     const hass = {
@@ -669,8 +556,8 @@
             <span class="tag">${cardType}</span>
           </div>
         `;
-        const card = document.createElement("soccer-live-card");
-        card.setConfig({ type: "custom:soccer-live-card", card_type: cardType, skin, language, ...config });
+        const card = document.createElement("soccer-live-hub");
+        card.setConfig({ type: "custom:soccer-live-hub", card_type: cardType, appearance: skin, language, ...config });
         card.hass = hass;
         panel.appendChild(card);
         grid.appendChild(panel);

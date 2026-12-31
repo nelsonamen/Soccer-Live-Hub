@@ -27,3 +27,8 @@ test('only rewrites css tagged templates', () => {
     'const a = css`.x{color:red;}`; const b = ` keep  me `;',
   );
 });
+
+test('popup styles keep their shared Lit CSS references', () => {
+  const source = 'const styles = css` ${pitchStyles} .popup { margin: 0 4px; } ${popupSectionStyles} `;';
+  assert.equal(minifyLitCss(source),'const styles = css`${pitchStyles}.popup{margin:0 4px;}${popupSectionStyles}`;');
+});

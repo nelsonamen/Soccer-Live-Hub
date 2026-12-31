@@ -1,0 +1,19 @@
+{
+  "domain": "soccer_live_hub",
+  "name": "Soccer Live Hub",
+  "codeowners": [
+    "@nelsonamen"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "documentation": "https://github.com/nelsonamen/Soccer-Live-Hub",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/nelsonamen/Soccer-Live-Hub/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "5.2.0"
+}

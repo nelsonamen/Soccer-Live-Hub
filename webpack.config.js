@@ -12,6 +12,10 @@ module.exports = {
   module: {
     rules: [
       {
+        test: /[\\/]src[\\/]i18n\.js$/,
+        use: path.resolve(__dirname, 'scripts/compact-i18n-loader.cjs'),
+      },
+      {
         test: /\.js$/,
         include: path.resolve(__dirname, 'src'),
         use: path.resolve(__dirname, 'scripts/minify-lit-css-loader.cjs'),
@@ -34,6 +38,7 @@ module.exports = {
     })],
   },
   plugins: [
+    new webpack.DefinePlugin({ __HUB_VERSION__: JSON.stringify(require('./package.json').version) }),
     new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }),
   ],
   performance: { hints: false },
