@@ -25,7 +25,9 @@ O Hub gere as equipas, as competições e os dados partilhados. O cartão define
 
    [![Adicionar o Soccer Live Hub ao Home Assistant](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=soccer_live_hub)
 
-3. **Adiciona o cartão.** Atualiza a página, edita o painel e escolhe **Adicionar cartão → Soccer Live Hub**.
+3. **Adiciona o cartão.** Recarrega a página depois da configuração. No telemóvel, fecha por completo a aplicação Home Assistant e volta a abri-la. Edita o painel e escolhe **Adicionar cartão → Soccer Live Hub**.
+
+O Hub regista o módulo JavaScript automaticamente. Se já adicionaste o cartão aos recursos do painel, mantém essa entrada. Não precisas de a adicionar de novo.
 
 ## Encontrar uma equipa ou competição
 
